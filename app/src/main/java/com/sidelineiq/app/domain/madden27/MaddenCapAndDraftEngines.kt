@@ -1,5 +1,6 @@
 package com.sidelineiq.app.domain.madden27
 
+import androidx.compose.runtime.Immutable
 import com.sidelineiq.app.core.model.CapActionType
 import com.sidelineiq.app.core.model.MaddenDevTrait
 import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
@@ -9,6 +10,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+@Immutable
 data class CapMoveSimulation(
     val currentCapHitMillions: Double,
     val projectedNewCapHitMillions: Double,
@@ -19,6 +21,7 @@ data class CapMoveSimulation(
     val summaryNote: String
 )
 
+@Immutable
 data class ProspectGradeEvaluation(
     val trueTalentScore: Int,
     val projectedTierLabel: String,

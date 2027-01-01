@@ -2,7 +2,9 @@ package com.sidelineiq.app
 
 import android.app.Application
 import android.os.StrictMode
+import android.os.Trace
 import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
+import com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager
 import com.sidelineiq.app.data.local.SidelineIqDatabase
 import com.sidelineiq.app.data.ocr.Android18PhotoPickerCompat
 import com.sidelineiq.app.data.repository.CoachPreferencesRepository
@@ -13,6 +15,9 @@ import com.sidelineiq.app.data.updater.WaveOtaUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 /**
@@ -39,8 +44,22 @@ class SidelineAppContainer(context: Application) {
             syncAuditDao = database.syncAuditDao()
         )
     }
+    val backupManager: SidelineDatabaseBackupManager by lazy {
+        SidelineDatabaseBackupManager(
+            context = context,
+            database = database,
+            prefsRepo = prefsRepository
+        )
+    }
     val waveOtaUpdateManager: WaveOtaUpdateManager by lazy {
         WaveOtaUpdateManager(context)
+    }
+
+    private val _isDatabasePreWarmed = MutableStateFlow(false)
+    val isDatabasePreWarmed: StateFlow<Boolean> = _isDatabasePreWarmed.asStateFlow()
+
+    internal fun markDatabasePreWarmed() {
+        _isDatabasePreWarmed.value = true
     }
 }
 
@@ -55,11 +74,20 @@ class SidelineIqApplication : Application() {
         container = SidelineAppContainer(this)
         configureAndroid18DebugStrictMode()
 
-        // One-time clean-slate purge removing any Wave 000 premade sample rows while preserving user data across Waves 002..100
-        applicationScope.launch {
-            if (container.prefsRepository.shouldPurgeWave0PremadeDataOnce()) {
-                container.database.clearAllTables()
-                container.prefsRepository.markWave0PremadeDataPurged()
+        // [W004.6] Background Dispatchers.IO pre-warm coroutine opening SQLite WAL connection &
+        // running one-time Wave 0 purge check without blocking main-thread cold start, tied to ReportFullyDrawn.
+        applicationScope.launch(Dispatchers.IO) {
+            Trace.beginSection("SidelineIQ_RoomWAL_PreWarm")
+            try {
+                // Pre-warm WAL writable database handle off the main thread
+                container.database.openHelper.writableDatabase
+                if (container.prefsRepository.shouldPurgeWave0PremadeDataOnce()) {
+                    container.database.clearAllTables()
+                    container.prefsRepository.markWave0PremadeDataPurged()
+                }
+            } finally {
+                container.markDatabasePreWarmed()
+                Trace.endSection()
             }
         }
     }

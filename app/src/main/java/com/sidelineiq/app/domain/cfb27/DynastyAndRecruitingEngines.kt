@@ -1,5 +1,6 @@
 package com.sidelineiq.app.domain.cfb27
 
+import androidx.compose.runtime.Immutable
 import com.sidelineiq.app.core.model.FlipRiskLevel
 import com.sidelineiq.app.core.model.NilRiskLevel
 import com.sidelineiq.app.core.model.RecruitActionRecommendation
@@ -9,6 +10,7 @@ import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
 import com.sidelineiq.app.data.local.entity.DynastyBudgetEntity
 import kotlin.math.roundToInt
 
+@Immutable
 data class DynastyBudgetSummary(
     val allocatedPoints: Int,
     val remainingPoints: Int,
@@ -18,6 +20,7 @@ data class DynastyBudgetSummary(
     val healthAdvisory: String
 )
 
+@Immutable
 data class NilValuationEvaluation(
     val overpayDeltaThousands: Int,
     val overpayPct: Double,
@@ -25,6 +28,7 @@ data class NilValuationEvaluation(
     val warningMessage: String
 )
 
+@Immutable
 data class RecruitPitchEvaluation(
     val isDealbreakerViolated: Boolean,
     val compositePitchScore: Int, // max 36 (three A+ grades = 12*3)

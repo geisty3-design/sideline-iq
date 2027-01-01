@@ -143,3 +143,17 @@ enum class OcrScreenTarget(val label: String, val gameAffinity: GameTitle?) {
     BOX_SCORE("Live Box Score / Drive Stats", null),
     CAP_TABLE("Madden 27 Salary Cap Table", GameTitle.MADDEN_27)
 }
+
+@Serializable
+enum class WindVectorAxis(val label: String) {
+    HEAD_OR_TAIL("Head / Tail"),
+    CROSSWIND("Crosswind")
+}
+
+@Serializable
+enum class AcceleratedClockRunoff(val remainingPlayClockSec: Int, val label: String) {
+    OFF(40, "Accel Off"),
+    SEC_20(20, "20s Left"),
+    SEC_15(15, "15s Left"),
+    SEC_10(10, "10s Left")
+}

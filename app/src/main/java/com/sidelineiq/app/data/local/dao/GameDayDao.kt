@@ -6,6 +6,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.sidelineiq.app.core.model.FieldZone
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.data.local.entity.CoachProgramEntity
 import com.sidelineiq.app.data.local.entity.GameSessionEntity
@@ -37,6 +38,10 @@ interface GameDayDao {
     @Query("SELECT * FROM play_call_logs WHERE sessionId = :sessionId ORDER BY timestampEpochMs DESC")
     fun observePlayLogs(sessionId: Long): Flow<List<PlayCallLogEntity>>
 
+    // [W004.1] Uses composite index (sessionId, down, fieldZone) for sub-2ms situational tendency filtering
+    @Query("SELECT * FROM play_call_logs WHERE sessionId = :sessionId AND down = :down AND fieldZone = :fieldZone ORDER BY timestampEpochMs DESC")
+    fun observeSituationalPlayLogs(sessionId: Long, down: Int, fieldZone: FieldZone): Flow<List<PlayCallLogEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlayLog(log: PlayCallLogEntity): Long
 
@@ -51,4 +56,29 @@ interface GameDayDao {
 
     @Delete
     suspend fun deletePlaybookCounter(note: PlaybookCounterNoteEntity)
+
+    // [W004.7] Full-table snapshot & restore queries for Android 18 JSON Backup / Restore
+    @Query("SELECT * FROM coach_programs ORDER BY id ASC")
+    suspend fun getAllPrograms(): List<CoachProgramEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllPrograms(programs: List<CoachProgramEntity>)
+
+    @Query("SELECT * FROM game_sessions ORDER BY id ASC")
+    suspend fun getAllSessions(): List<GameSessionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllSessions(sessions: List<GameSessionEntity>)
+
+    @Query("SELECT * FROM play_call_logs ORDER BY id ASC")
+    suspend fun getAllPlayLogs(): List<PlayCallLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllPlayLogs(logs: List<PlayCallLogEntity>)
+
+    @Query("SELECT * FROM playbook_counter_notes ORDER BY id ASC")
+    suspend fun getAllPlaybookCounters(): List<PlaybookCounterNoteEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllPlaybookCounters(counters: List<PlaybookCounterNoteEntity>)
 }

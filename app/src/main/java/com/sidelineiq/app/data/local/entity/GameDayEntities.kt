@@ -1,5 +1,6 @@
 package com.sidelineiq.app.data.local.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -10,7 +11,10 @@ import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.model.HashMark
 import com.sidelineiq.app.core.model.PlayCategory
 import com.sidelineiq.app.core.model.PlayOutcomeTag
+import kotlinx.serialization.Serializable
 
+@Immutable
+@Serializable
 @Entity(
     tableName = "coach_programs",
     indices = [Index(value = ["gameTitle", "isActiveProfile"])]
@@ -27,6 +31,8 @@ data class CoachProgramEntity(
     val isActiveProfile: Boolean = true
 )
 
+@Immutable
+@Serializable
 @Entity(
     tableName = "game_sessions",
     foreignKeys = [
@@ -60,6 +66,8 @@ data class GameSessionEntity(
     val halftimeWearAndTearChecked: Boolean = false
 )
 
+@Immutable
+@Serializable
 @Entity(
     tableName = "play_call_logs",
     foreignKeys = [
@@ -70,7 +78,12 @@ data class GameSessionEntity(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("sessionId"), Index(value = ["sessionId", "opponentShell"])]
+    indices = [
+        Index("sessionId"),
+        Index(value = ["sessionId", "opponentShell"]),
+        // [W004.1] Composite Room index (sessionId, down, fieldZone) for sub-2ms situational tendency filtering
+        Index(value = ["sessionId", "down", "fieldZone"])
+    ]
 )
 data class PlayCallLogEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -88,6 +101,8 @@ data class PlayCallLogEntity(
     val timestampEpochMs: Long = System.currentTimeMillis()
 )
 
+@Immutable
+@Serializable
 @Entity(
     tableName = "playbook_counter_notes",
     foreignKeys = [

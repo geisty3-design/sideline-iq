@@ -1,5 +1,6 @@
 package com.sidelineiq.app.data.local.entity
 
+import androidx.compose.runtime.Immutable
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -9,7 +10,10 @@ import com.sidelineiq.app.core.model.NilRiskLevel
 import com.sidelineiq.app.core.model.RecruitActionRecommendation
 import com.sidelineiq.app.core.model.RecruitStage
 import com.sidelineiq.app.core.model.SchoolGrade
+import kotlinx.serialization.Serializable
 
+@Immutable
+@Serializable
 @Entity(
     tableName = "dynasty_budgets",
     foreignKeys = [
@@ -36,6 +40,8 @@ data class DynastyBudgetEntity(
     val activeStaffBuffSummary: String
 )
 
+@Immutable
+@Serializable
 @Entity(
     tableName = "nil_valuations",
     foreignKeys = [
@@ -53,13 +59,15 @@ data class NilValuationEntity(
     val programId: Long,
     val athleteName: String,
     val position: String,
-    val isReturningPlayer: Boolean, // true = Roster Retention, false = HS/Portal Recruit
+    val isReturningPlayer: Boolean,
     val overallOrStarLabel: String,
-    val expectedNilThousands: Int, // e.g., 750 = $750K
+    val expectedNilThousands: Int,
     val offeredNilThousands: Int,
     val riskLevel: NilRiskLevel
 )
 
+@Immutable
+@Serializable
 @Entity(
     tableName = "cfb_recruits",
     foreignKeys = [
@@ -92,8 +100,8 @@ data class CfbRecruitEntity(
     val motivatorGrade3: SchoolGrade,
     val knownMotivatorCount: Int, // 0..3 discovered checkmark motivators
     val rivalSchoolName: String,
-    val leadMarginPoints: Int, // positive = ahead, negative = trailing, <150 on VERBAL = Flip Risk
+    val leadMarginPoints: Int,
     val recommendedAction: RecruitActionRecommendation,
     val flipRiskLevel: FlipRiskLevel,
-    val exportToMaddenDraftStoryline: String? = null // Non-null tags player for Madden 27 Draft Board bridge
+    val exportToMaddenDraftStoryline: String? = null
 )

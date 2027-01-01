@@ -1,11 +1,14 @@
 package com.sidelineiq.app
 
+import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +31,7 @@ import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.navigation.CfbDynastyHubRoute
 import com.sidelineiq.app.core.navigation.GameDayRoute
 import com.sidelineiq.app.core.navigation.MaddenFranchiseHubRoute
+import com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager
 import com.sidelineiq.app.feature.cfb27.CfbDynastyBottomThumbDeck
 import com.sidelineiq.app.feature.cfb27.CfbDynastyTopReadOnlyHud
 import com.sidelineiq.app.feature.cfb27.CfbDynastyViewModel
@@ -57,15 +61,35 @@ class MainActivity : ComponentActivity() {
         val container = (application as SidelineIqApplication).container
 
         setContent {
-            SidelineIqRootApp(container = container)
+            SidelineIqRootApp(
+                container = container,
+                onReportFullyDrawnReady = {
+                    // [W004.6] Emit Android 18 ReportFullyDrawn startup trace once IO WAL pre-warm & first HUD frame settle
+                    runCatching { reportFullyDrawn() }
+                }
+            )
         }
     }
 }
 
 @Composable
-fun SidelineIqRootApp(container: SidelineAppContainer) {
+fun SidelineIqRootApp(
+    container: SidelineAppContainer,
+    onReportFullyDrawnReady: () -> Unit = {}
+) {
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
+
+    val isDbPreWarmed by container.isDatabasePreWarmed.collectAsStateWithLifecycle()
+    var hasReportedFullyDrawn by rememberSaveable { mutableStateOf(false) }
+
+    // [W004.6] Tie background Dispatchers.IO database pre-warm completion to ReportFullyDrawn startup tracing
+    LaunchedEffect(isDbPreWarmed) {
+        if (isDbPreWarmed && !hasReportedFullyDrawn) {
+            hasReportedFullyDrawn = true
+            onReportFullyDrawnReady()
+        }
+    }
 
     val activeGame by container.prefsRepository.activeGameFlow.collectAsStateWithLifecycle(
         initialValue = GameTitle.CFB_27
@@ -113,6 +137,42 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
     var showTvOcrSheet by rememberSaveable { mutableStateOf(false) }
     var showWaveUpdaterSheet by rememberSaveable { mutableStateOf(false) }
     var hasAutoPromptedThisSession by rememberSaveable { mutableStateOf(false) }
+    var backupStatusBanner by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // [W004.7] Android 18 ACTION_CREATE_DOCUMENT & ACTION_OPEN_DOCUMENT launchers with explicit URI permission flags
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri != null) {
+            scope.launch {
+                container.backupManager.exportToDocumentUri(uri)
+                    .onSuccess { count ->
+                        backupStatusBanner = "Exported full JSON backup ($count total records across 11 tables)."
+                    }
+                    .onFailure { err ->
+                        backupStatusBanner = "Backup export failed: ${err.message}"
+                    }
+            }
+        }
+    }
+
+    val restoreBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri != null) {
+            scope.launch {
+                container.backupManager.restoreFromDocumentUri(uri)
+                    .onSuccess { count ->
+                        backupStatusBanner = "Restored full JSON backup ($count records loaded into Room WAL DB)."
+                    }
+                    .onFailure { err ->
+                        backupStatusBanner = "Backup restore failed: ${err.message}"
+                    }
+            }
+        }
+    }
 
     LaunchedEffect(waveState.stage) {
         if (waveState.stage == OtaStage.READY_TO_INSTALL && !hasAutoPromptedThisSession) {
@@ -202,6 +262,15 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                             onStepClock = gameDayVm::stepClockSeconds,
                             onStepMyTimeouts = gameDayVm::stepMyTimeouts,
                             onStepOppTimeouts = gameDayVm::stepOppTimeouts,
+                            onStepKickerKpw = gameDayVm::stepKickerKpw,
+                            onStepWindMph = gameDayVm::stepStadiumWindMph,
+                            onToggleWindAxis = gameDayVm::toggleWindAxis,
+                            onCycleOtPeriod = gameDayVm::cycleOvertimePeriod,
+                            onTogglePostseason = gameDayVm::togglePostseasonRules,
+                            onTogglePossession = gameDayVm::togglePossession,
+                            onSelectAccelRunoff = gameDayVm::selectAccelClockRunoff,
+                            onToggleSituationalFilter = gameDayVm::toggleSituationalLogFilter,
+                            onUndoLastStep = gameDayVm::undoLastSessionStep,
                             onSelectShell = gameDayVm::selectShell,
                             onQuickLogPlay = gameDayVm::quickLogPlay,
                             onToggleChecklist = gameDayVm::toggleChecklistFlag
@@ -309,16 +378,24 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                 leftHandedGrip = leftHandedGrip,
                 rapidSnap64Dp = rapidSnap64Dp,
                 autoTheaterDimming = autoTheaterDimming,
+                backupStatusBanner = backupStatusBanner,
                 onDismiss = { showWaveUpdaterSheet = false },
                 onToggleAutoUpdate = waveUpdaterVm::setAutoUpdateEnabled,
                 onToggleLeftHandedGrip = { scope.launch { container.prefsRepository.setLeftHandedGrip(it) } },
                 onToggleRapidSnap64Dp = { scope.launch { container.prefsRepository.setRapidSnap64DpMode(it) } },
                 onToggleAutoTheaterDimming = { scope.launch { container.prefsRepository.setAutoTheaterDimming(it) } },
+                onExportJsonBackup = {
+                    exportBackupLauncher.launch(SidelineDatabaseBackupManager.buildCreateBackupDocumentIntent())
+                },
+                onRestoreJsonBackup = {
+                    restoreBackupLauncher.launch(SidelineDatabaseBackupManager.buildOpenBackupDocumentIntent())
+                },
                 onWipeAllLocalData = {
                     scope.launch(Dispatchers.IO) {
                         container.database.clearAllTables()
                         container.prefsRepository.setMaddenBaseCapMillions(0.0)
                     }
+                    backupStatusBanner = "Local Room DB wiped to a clean slate."
                     showWaveUpdaterSheet = false
                 },
                 onCheckNow = { waveUpdaterVm.checkForWaveUpdate(autoDownloadIfNewer = false) },

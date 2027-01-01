@@ -1,5 +1,6 @@
 package com.sidelineiq.app.feature.updater
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -26,6 +28,7 @@ enum class OtaStage {
     ERROR
 }
 
+@Immutable
 data class WaveUpdateUiState(
     val installedWave: Int = BuildConfig.CURRENT_WAVE,
     val installedMajorUpgrade: Int = BuildConfig.MAJOR_UPGRADE,
@@ -70,11 +73,13 @@ class WaveUpdateViewModel(
             canInstallUnknownApps = updateManager.canInstallPackages(),
             statusMessage = msg
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = WaveUpdateUiState()
-    )
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = WaveUpdateUiState()
+        )
 
     init {
         viewModelScope.launch {

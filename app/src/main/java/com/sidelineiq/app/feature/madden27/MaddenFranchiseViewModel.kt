@@ -1,5 +1,6 @@
 package com.sidelineiq.app.feature.madden27
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -26,6 +28,7 @@ enum class MaddenOfficeDeckTab(val label: String) {
     WEBHOOK_SYNC("EA Webhook")
 }
 
+@Immutable
 data class MaddenFranchiseUiState(
     val selectedTab: MaddenOfficeDeckTab = MaddenOfficeDeckTab.CAP_STRATEGIST,
     val contracts: List<MaddenPlayerContractEntity> = emptyList(),
@@ -60,9 +63,9 @@ class MaddenFranchiseViewModel(
     val uiState: StateFlow<MaddenFranchiseUiState> = combine(
         selectedTabFlow,
         prefsRepo.maddenBaseCapMillionsFlow,
-        franchiseRepo.contractsFlow,
-        franchiseRepo.draftBoardFlow,
-        combine(franchiseRepo.webhookCursorFlow, bannerFlow) { cur, ban -> cur to ban }
+        franchiseRepo.contractsFlow.distinctUntilChanged(),
+        franchiseRepo.draftBoardFlow.distinctUntilChanged(),
+        combine(franchiseRepo.webhookCursorFlow.distinctUntilChanged(), bannerFlow) { cur, ban -> cur to ban }
     ) { tab, baseSpace, contracts, prospects, (cursor, banner) ->
         val sims = contracts.map { MaddenCapAndDraftEngines.simulateCapMove(it) }
         val totalSavings = ((sims.sumOf { it.netCurrentYearSavingsMillions } * 10.0).roundToInt()) / 10.0
@@ -82,11 +85,13 @@ class MaddenFranchiseViewModel(
             webhookCursor = cursor,
             lastActionBanner = banner
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = MaddenFranchiseUiState()
-    )
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = MaddenFranchiseUiState()
+        )
 
     fun selectTab(tab: MaddenOfficeDeckTab) {
         selectedTabFlow.value = tab

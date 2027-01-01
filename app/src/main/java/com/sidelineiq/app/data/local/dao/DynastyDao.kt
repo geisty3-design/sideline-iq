@@ -46,4 +46,20 @@ interface DynastyDao {
 
     @Delete
     suspend fun deleteRecruit(recruit: CfbRecruitEntity)
+
+    // [W004.7] Full-table snapshot & restore queries
+    @Query("SELECT * FROM dynasty_budgets ORDER BY id ASC")
+    suspend fun getAllBudgets(): List<DynastyBudgetEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllBudgets(budgets: List<DynastyBudgetEntity>)
+
+    @Query("SELECT * FROM nil_valuations ORDER BY id ASC")
+    suspend fun getAllNilValuations(): List<NilValuationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllNilValuations(valuations: List<NilValuationEntity>)
+
+    @Query("SELECT * FROM cfb_recruits ORDER BY id ASC")
+    suspend fun getAllRecruits(): List<CfbRecruitEntity>
 }

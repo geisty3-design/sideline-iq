@@ -5,14 +5,35 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.sidelineiq.app.core.model.AcceleratedClockRunoff
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.model.WindVectorAxis
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
 
 private val Context.sidelineDataStore by preferencesDataStore(name = "sideline_iq_prefs")
+
+@Serializable
+data class CoachPreferencesSnapshot(
+    val activeGame: GameTitle = GameTitle.CFB_27,
+    val preferredTvZoom: Float = 5.0f,
+    val autoWaveOtaEnabled: Boolean = true,
+    val maddenBaseCapMillions: Double = 0.0,
+    val leftHandedGrip: Boolean = false,
+    val rapidSnap64Dp: Boolean = false,
+    val autoTheaterDimming: Boolean = true,
+    val kickerKpw: Int = 90,
+    val stadiumWindMph: Int = 0,
+    val windAxis: WindVectorAxis = WindVectorAxis.HEAD_OR_TAIL,
+    val isPostseasonRules: Boolean = false,
+    val accelClockRunoff: AcceleratedClockRunoff = AcceleratedClockRunoff.OFF
+)
 
 class CoachPreferencesRepository(private val context: Context) {
 
@@ -25,7 +46,7 @@ class CoachPreferencesRepository(private val context: Context) {
         // Clean-slate one-time purge flag so Wave 000 premade sample rows are cleared once on upgrade to Wave 001
         val WAVE1_PREMADE_DATA_PURGED = booleanPreferencesKey("wave1_premade_data_purged")
 
-        // User-entered Madden 27 Franchise base cap space ($M)
+        // User-entered Madden 27 Franchise base cap space (in millions)
         val MADDEN_BASE_CAP_MILLIONS = doublePreferencesKey("madden_base_cap_millions")
 
         // Wave 001 Improvements: Left/Right thumb mirroring, Rapid-Snap 64dp mode, Theater Dimming, & Tab Persistence
@@ -35,44 +56,112 @@ class CoachPreferencesRepository(private val context: Context) {
         val LAST_GAMEDAY_TAB = stringPreferencesKey("wave001_last_gameday_tab")
         val LAST_CFB_TAB = stringPreferencesKey("wave001_last_cfb_tab")
         val LAST_MADDEN_TAB = stringPreferencesKey("wave001_last_madden_tab")
+
+        // Wave 002 Improvements: Kicker KPW (70..99), Wind (-20..+20 mph + axis), Postseason OT rules
+        val KICKER_KPW = intPreferencesKey("wave002_kicker_kpw")
+        val STADIUM_WIND_MPH = intPreferencesKey("wave002_stadium_wind_mph")
+        val STADIUM_WIND_AXIS = stringPreferencesKey("wave002_stadium_wind_axis")
+        val POSTSEASON_OT_RULES = booleanPreferencesKey("wave002_postseason_ot_rules")
+
+        // Wave 003 Improvements: Accelerated Clock Runoff (10s / 15s / 20s / Off)
+        val ACCEL_CLOCK_RUNOFF = stringPreferencesKey("wave003_accel_clock_runoff")
     }
 
+    // [W004.4] distinctUntilChanged() guards on every preference pipeline prevent redundant Top 40% HUD recompositions
     val activeGameFlow: Flow<GameTitle> = context.sidelineDataStore.data.map { prefs ->
         val raw = prefs[Keys.ACTIVE_GAME]
         GameTitle.entries.firstOrNull { it.name == raw } ?: GameTitle.CFB_27
-    }
+    }.distinctUntilChanged()
 
     val preferredTvZoomFlow: Flow<Float> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.DEFAULT_TV_ZOOM] ?: 5.0f
-    }
+    }.distinctUntilChanged()
 
     val geminiApiKeyFlow: Flow<String> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.GEMINI_API_KEY].orEmpty()
-    }
+    }.distinctUntilChanged()
 
     val autoWaveOtaEnabledFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.AUTO_WAVE_OTA_ENABLED] ?: true
-    }
+    }.distinctUntilChanged()
 
     val maddenBaseCapMillionsFlow: Flow<Double> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.MADDEN_BASE_CAP_MILLIONS] ?: 0.0
-    }
+    }.distinctUntilChanged()
 
     val leftHandedGripFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.LEFT_HANDED_GRIP] ?: false
-    }
+    }.distinctUntilChanged()
 
     val rapidSnap64DpModeFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.RAPID_SNAP_64DP_MODE] ?: false
-    }
+    }.distinctUntilChanged()
 
     val autoTheaterDimmingFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.AUTO_THEATER_DIMMING] ?: true
+    }.distinctUntilChanged()
+
+    val kickerKpwFlow: Flow<Int> = context.sidelineDataStore.data.map { prefs ->
+        (prefs[Keys.KICKER_KPW] ?: 90).coerceIn(70, 99)
+    }.distinctUntilChanged()
+
+    val stadiumWindMphFlow: Flow<Int> = context.sidelineDataStore.data.map { prefs ->
+        (prefs[Keys.STADIUM_WIND_MPH] ?: 0).coerceIn(-20, 20)
+    }.distinctUntilChanged()
+
+    val windAxisFlow: Flow<WindVectorAxis> = context.sidelineDataStore.data.map { prefs ->
+        val raw = prefs[Keys.STADIUM_WIND_AXIS]
+        WindVectorAxis.entries.firstOrNull { it.name == raw } ?: WindVectorAxis.HEAD_OR_TAIL
+    }.distinctUntilChanged()
+
+    val isPostseasonRulesFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
+        prefs[Keys.POSTSEASON_OT_RULES] ?: false
+    }.distinctUntilChanged()
+
+    val accelClockRunoffFlow: Flow<AcceleratedClockRunoff> = context.sidelineDataStore.data.map { prefs ->
+        val raw = prefs[Keys.ACCEL_CLOCK_RUNOFF]
+        AcceleratedClockRunoff.entries.firstOrNull { it.name == raw } ?: AcceleratedClockRunoff.OFF
+    }.distinctUntilChanged()
+
+    val lastGameDayTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_GAMEDAY_TAB] }.distinctUntilChanged()
+    val lastCfbTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_CFB_TAB] }.distinctUntilChanged()
+    val lastMaddenTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_MADDEN_TAB] }.distinctUntilChanged()
+
+    suspend fun exportSnapshot(): CoachPreferencesSnapshot {
+        val prefs = context.sidelineDataStore.data.first()
+        return CoachPreferencesSnapshot(
+            activeGame = GameTitle.entries.firstOrNull { it.name == prefs[Keys.ACTIVE_GAME] } ?: GameTitle.CFB_27,
+            preferredTvZoom = prefs[Keys.DEFAULT_TV_ZOOM] ?: 5.0f,
+            autoWaveOtaEnabled = prefs[Keys.AUTO_WAVE_OTA_ENABLED] ?: true,
+            maddenBaseCapMillions = prefs[Keys.MADDEN_BASE_CAP_MILLIONS] ?: 0.0,
+            leftHandedGrip = prefs[Keys.LEFT_HANDED_GRIP] ?: false,
+            rapidSnap64Dp = prefs[Keys.RAPID_SNAP_64DP_MODE] ?: false,
+            autoTheaterDimming = prefs[Keys.AUTO_THEATER_DIMMING] ?: true,
+            kickerKpw = (prefs[Keys.KICKER_KPW] ?: 90).coerceIn(70, 99),
+            stadiumWindMph = (prefs[Keys.STADIUM_WIND_MPH] ?: 0).coerceIn(-20, 20),
+            windAxis = WindVectorAxis.entries.firstOrNull { it.name == prefs[Keys.STADIUM_WIND_AXIS] } ?: WindVectorAxis.HEAD_OR_TAIL,
+            isPostseasonRules = prefs[Keys.POSTSEASON_OT_RULES] ?: false,
+            accelClockRunoff = AcceleratedClockRunoff.entries.firstOrNull { it.name == prefs[Keys.ACCEL_CLOCK_RUNOFF] } ?: AcceleratedClockRunoff.OFF
+        )
     }
 
-    val lastGameDayTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_GAMEDAY_TAB] }
-    val lastCfbTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_CFB_TAB] }
-    val lastMaddenTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_MADDEN_TAB] }
+    suspend fun restoreSnapshot(snapshot: CoachPreferencesSnapshot) {
+        context.sidelineDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_GAME] = snapshot.activeGame.name
+            prefs[Keys.DEFAULT_TV_ZOOM] = snapshot.preferredTvZoom
+            prefs[Keys.AUTO_WAVE_OTA_ENABLED] = snapshot.autoWaveOtaEnabled
+            prefs[Keys.MADDEN_BASE_CAP_MILLIONS] = snapshot.maddenBaseCapMillions
+            prefs[Keys.LEFT_HANDED_GRIP] = snapshot.leftHandedGrip
+            prefs[Keys.RAPID_SNAP_64DP_MODE] = snapshot.rapidSnap64Dp
+            prefs[Keys.AUTO_THEATER_DIMMING] = snapshot.autoTheaterDimming
+            prefs[Keys.KICKER_KPW] = snapshot.kickerKpw.coerceIn(70, 99)
+            prefs[Keys.STADIUM_WIND_MPH] = snapshot.stadiumWindMph.coerceIn(-20, 20)
+            prefs[Keys.STADIUM_WIND_AXIS] = snapshot.windAxis.name
+            prefs[Keys.POSTSEASON_OT_RULES] = snapshot.isPostseasonRules
+            prefs[Keys.ACCEL_CLOCK_RUNOFF] = snapshot.accelClockRunoff.name
+            prefs[Keys.WAVE1_PREMADE_DATA_PURGED] = true
+        }
+    }
 
     suspend fun shouldPurgeWave0PremadeDataOnce(): Boolean {
         val alreadyPurged = context.sidelineDataStore.data.first()[Keys.WAVE1_PREMADE_DATA_PURGED] ?: false
@@ -115,6 +204,26 @@ class CoachPreferencesRepository(private val context: Context) {
 
     suspend fun setAutoTheaterDimming(enabled: Boolean) {
         context.sidelineDataStore.edit { it[Keys.AUTO_THEATER_DIMMING] = enabled }
+    }
+
+    suspend fun setKickerKpw(kpw: Int) {
+        context.sidelineDataStore.edit { it[Keys.KICKER_KPW] = kpw.coerceIn(70, 99) }
+    }
+
+    suspend fun setStadiumWindMph(windMph: Int) {
+        context.sidelineDataStore.edit { it[Keys.STADIUM_WIND_MPH] = windMph.coerceIn(-20, 20) }
+    }
+
+    suspend fun setWindAxis(axis: WindVectorAxis) {
+        context.sidelineDataStore.edit { it[Keys.STADIUM_WIND_AXIS] = axis.name }
+    }
+
+    suspend fun setPostseasonRules(isPostseason: Boolean) {
+        context.sidelineDataStore.edit { it[Keys.POSTSEASON_OT_RULES] = isPostseason }
+    }
+
+    suspend fun setAccelClockRunoff(runoff: AcceleratedClockRunoff) {
+        context.sidelineDataStore.edit { it[Keys.ACCEL_CLOCK_RUNOFF] = runoff.name }
     }
 
     suspend fun setLastGameDayTab(tabName: String) {

@@ -22,4 +22,17 @@ interface SyncAuditDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOcrAudit(audit: OcrCaptureAuditEntity): Long
+
+    // [W004.7] Full-table snapshot & restore queries
+    @Query("SELECT * FROM webhook_sync_cursors ORDER BY id ASC")
+    suspend fun getAllWebhookCursors(): List<WebhookSyncCursorEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllWebhookCursors(cursors: List<WebhookSyncCursorEntity>)
+
+    @Query("SELECT * FROM ocr_capture_audits ORDER BY id ASC")
+    suspend fun getAllOcrAudits(): List<OcrCaptureAuditEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAllOcrAudits(audits: List<OcrCaptureAuditEntity>)
 }

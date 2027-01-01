@@ -127,6 +127,7 @@ kotlin {
 ksp {
     arg("room.incremental", "true")
     arg("room.generateKotlin", "true")
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {

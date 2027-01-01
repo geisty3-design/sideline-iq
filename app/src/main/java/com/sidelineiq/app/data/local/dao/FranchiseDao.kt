@@ -60,4 +60,11 @@ interface FranchiseDao {
 
     @Delete
     suspend fun deleteDraftProspect(prospect: MaddenDraftProspectEntity)
+
+    // [W004.7] Full-table snapshot queries
+    @Query("SELECT * FROM madden_player_contracts ORDER BY id ASC")
+    suspend fun getAllContracts(): List<MaddenPlayerContractEntity>
+
+    @Query("SELECT * FROM madden_draft_prospects ORDER BY id ASC")
+    suspend fun getAllDraftProspects(): List<MaddenDraftProspectEntity>
 }

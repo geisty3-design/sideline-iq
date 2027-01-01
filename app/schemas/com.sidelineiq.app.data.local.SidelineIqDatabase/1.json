@@ -1,0 +1,78 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "sideline_iq_v1_baseline_schema_fixture",
+    "entities": [
+      {
+        "tableName": "coach_programs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `gameTitle` TEXT NOT NULL, `teamName` TEXT NOT NULL, `seasonYear` INTEGER NOT NULL, `weekNumber` INTEGER NOT NULL, `conferenceOrDivision` TEXT NOT NULL, `offensivePlaybook` TEXT NOT NULL, `defensivePlaybook` TEXT NOT NULL, `isActiveProfile` INTEGER NOT NULL)",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] },
+        "indices": [
+          { "name": "index_coach_programs_gameTitle_isActiveProfile", "unique": false, "columnNames": ["gameTitle", "isActiveProfile"] }
+        ]
+      },
+      {
+        "tableName": "game_sessions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `opponentName` TEXT NOT NULL, `myScore` INTEGER NOT NULL, `oppScore` INTEGER NOT NULL, `quarter` INTEGER NOT NULL, `clockSecondsRemaining` INTEGER NOT NULL, `myTimeouts` INTEGER NOT NULL, `oppTimeouts` INTEGER NOT NULL, `currentDown` INTEGER NOT NULL, `yardsToGain` INTEGER NOT NULL, `yardLineFromOwnGoal` INTEGER NOT NULL, `currentHash` TEXT NOT NULL, `wearAndTearSubAlert` TEXT NOT NULL, `halftimeTurnoversChecked` INTEGER NOT NULL, `halftimePressureChecked` INTEGER NOT NULL, `halftimeRunPassChecked` INTEGER NOT NULL, `halftimeWearAndTearChecked` INTEGER NOT NULL, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] },
+        "indices": [
+          { "name": "index_game_sessions_programId", "unique": false, "columnNames": ["programId"] }
+        ]
+      },
+      {
+        "tableName": "play_call_logs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `sessionId` INTEGER NOT NULL, `down` INTEGER NOT NULL, `distance` INTEGER NOT NULL, `yardLineFromOwnGoal` INTEGER NOT NULL, `hashMark` TEXT NOT NULL, `fieldZone` TEXT NOT NULL, `playConcept` TEXT NOT NULL, `playCategory` TEXT NOT NULL, `opponentShell` TEXT NOT NULL, `yardsGained` INTEGER NOT NULL, `outcomeTag` TEXT NOT NULL, `timestampEpochMs` INTEGER NOT NULL, FOREIGN KEY(`sessionId`) REFERENCES `game_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] },
+        "indices": [
+          { "name": "index_play_call_logs_sessionId", "unique": false, "columnNames": ["sessionId"] },
+          { "name": "index_play_call_logs_sessionId_opponentShell", "unique": false, "columnNames": ["sessionId", "opponentShell"] }
+        ]
+      },
+      {
+        "tableName": "playbook_counter_notes",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `targetShell` TEXT NOT NULL, `preferredFieldZone` TEXT NOT NULL, `formationName` TEXT NOT NULL, `playName` TEXT NOT NULL, `primaryReadAndHotRoute` TEXT NOT NULL, `historicalWinRatePct` INTEGER NOT NULL, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] },
+        "indices": [
+          { "name": "index_playbook_counter_notes_programId", "unique": false, "columnNames": ["programId"] },
+          { "name": "index_playbook_counter_notes_programId_targetShell", "unique": false, "columnNames": ["programId", "targetShell"] }
+        ]
+      },
+      {
+        "tableName": "dynasty_budgets",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `seasonYear` INTEGER NOT NULL, `totalDynastyPoints` INTEGER NOT NULL, `coordinatorStaffPts` INTEGER NOT NULL, `supportStaffBuffPts` INTEGER NOT NULL, `facilitiesTierPts` INTEGER NOT NULL, `equipmentTierPts` INTEGER NOT NULL, `recruitingNilPts` INTEGER NOT NULL, `rosterRetentionNilPts` INTEGER NOT NULL, `activeStaffBuffSummary` TEXT NOT NULL, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] }
+      },
+      {
+        "tableName": "nil_valuations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `athleteName` TEXT NOT NULL, `position` TEXT NOT NULL, `isReturningPlayer` INTEGER NOT NULL, `overallOrStarLabel` TEXT NOT NULL, `expectedNilThousands` INTEGER NOT NULL, `offeredNilThousands` INTEGER NOT NULL, `riskLevel` TEXT NOT NULL, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] }
+      },
+      {
+        "tableName": "cfb_recruits",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `fullName` TEXT NOT NULL, `position` TEXT NOT NULL, `starRating` INTEGER NOT NULL, `archetype` TEXT NOT NULL, `stage` TEXT NOT NULL, `weeklyHoursAllocated` INTEGER NOT NULL, `maxHoursCap` INTEGER NOT NULL, `pipelineTier` INTEGER NOT NULL, `dealbreakerName` TEXT NOT NULL, `myDealbreakerGrade` TEXT NOT NULL, `requiredDealbreakerGrade` TEXT NOT NULL, `pitchName` TEXT NOT NULL, `motivatorGrade1` TEXT NOT NULL, `motivatorGrade2` TEXT NOT NULL, `motivatorGrade3` TEXT NOT NULL, `knownMotivatorCount` INTEGER NOT NULL, `rivalSchoolName` TEXT NOT NULL, `leadMarginPoints` INTEGER NOT NULL, `recommendedAction` TEXT NOT NULL, `flipRiskLevel` TEXT NOT NULL, `exportToMaddenDraftStoryline` TEXT, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] }
+      },
+      {
+        "tableName": "madden_player_contracts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `externalMaddenRosterId` TEXT, `fullName` TEXT NOT NULL, `position` TEXT NOT NULL, `depthOrder` INTEGER NOT NULL, `age` INTEGER NOT NULL, `overallRating` INTEGER NOT NULL, `devTrait` TEXT NOT NULL, `contractYearsLeft` INTEGER NOT NULL, `baseSalaryMillions` REAL NOT NULL, `proratedBonusMillions` REAL NOT NULL, `totalPenaltyDeadCapMillions` REAL NOT NULL, `plannedCapAction` TEXT NOT NULL, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] }
+      },
+      {
+        "tableName": "madden_draft_prospects",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `fullName` TEXT NOT NULL, `college` TEXT NOT NULL, `position` TEXT NOT NULL, `archetype` TEXT NOT NULL, `projectedRound` INTEGER NOT NULL, `customBoardRank` INTEGER NOT NULL, `fortyYardDashSeconds` REAL NOT NULL, `combineGradeScore` INTEGER NOT NULL, `scoutingLetterGrade` TEXT NOT NULL, `linkedCfbRecruitId` INTEGER, `cfbStorylineNotes` TEXT, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , FOREIGN KEY(`linkedCfbRecruitId`) REFERENCES `cfb_recruits`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] }
+      },
+      {
+        "tableName": "webhook_sync_cursors",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `programId` INTEGER NOT NULL, `firebaseWebhookUrl` TEXT NOT NULL, `franchiseLeagueId` TEXT NOT NULL, `lastSyncEpochMs` INTEGER NOT NULL, `lastExportSha256` TEXT NOT NULL, `lastUpsertedRosterCount` INTEGER NOT NULL, `syncStatusMessage` TEXT NOT NULL, FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] }
+      },
+      {
+        "tableName": "ocr_capture_audits",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `screenTarget` TEXT NOT NULL, `opticalZoomRatio` REAL NOT NULL, `extractorEngine` TEXT NOT NULL, `extractedRowCount` INTEGER NOT NULL, `bitmapReleasedBytes` INTEGER NOT NULL, `softLimitCompliant` INTEGER NOT NULL, `capturedAtEpochMs` INTEGER NOT NULL)",
+        "primaryKey": { "autoGenerate": true, "columnNames": ["id"] }
+      }
+    ]
+  }
+}

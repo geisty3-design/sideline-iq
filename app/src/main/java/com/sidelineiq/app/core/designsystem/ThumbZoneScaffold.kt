@@ -1,5 +1,10 @@
 package com.sidelineiq.app.core.designsystem
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -366,13 +371,32 @@ fun HudReadoutCard(
     primaryValue: String,
     secondaryLine: String,
     accentColor: Color = MaterialTheme.colorScheme.primary,
+    badgeText: String? = null,
+    flashingRedBorder: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    // [W003.6] Red flashing border on Top 40% HUD clock card whenever Victory Formation kneel-out is guaranteed
+    val effectiveBorder = if (flashingRedBorder) {
+        val pulseTransition = rememberInfiniteTransition(label = "victoryKneelPulse")
+        val pulseAlpha = pulseTransition.animateFloat(
+            initialValue = 0.28f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 520),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "victoryRedBorderAlpha"
+        ).value
+        BorderStroke(2.2.dp, AlertCrimson.copy(alpha = pulseAlpha))
+    } else {
+        BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = SidelineCard,
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f))
+        border = effectiveBorder
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(
@@ -388,6 +412,21 @@ fun HudReadoutCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!badgeText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .background(TacticalAmber.copy(alpha = 0.20f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = TacticalAmber
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.width(6.dp))
                 Box(
                     modifier = Modifier

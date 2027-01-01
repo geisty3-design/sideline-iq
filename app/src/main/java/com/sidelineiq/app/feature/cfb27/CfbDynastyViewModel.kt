@@ -1,5 +1,6 @@
 package com.sidelineiq.app.feature.cfb27
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -28,6 +30,7 @@ enum class CfbDynastyDeckTab(val label: String) {
     RECRUITING_FUNNEL("5-Stage Funnel")
 }
 
+@Immutable
 data class CfbDynastyUiState(
     val selectedTab: CfbDynastyDeckTab = CfbDynastyDeckTab.RECRUITING_FUNNEL,
     val stageFilter: RecruitStage? = null,
@@ -61,9 +64,9 @@ class CfbDynastyViewModel(
     val uiState: StateFlow<CfbDynastyUiState> = combine(
         selectedTabFlow,
         stageFilterFlow,
-        dynastyRepo.activeBudgetFlow,
-        dynastyRepo.nilValuationsFlow,
-        dynastyRepo.recruitsFlow
+        dynastyRepo.activeBudgetFlow.distinctUntilChanged(),
+        dynastyRepo.nilValuationsFlow.distinctUntilChanged(),
+        dynastyRepo.recruitsFlow.distinctUntilChanged()
     ) { tab, filter, budget, nils, allRecruits ->
         val summary = budget?.let { DynastyAndRecruitingEngines.summarizeBudget(it) }
         val nilAlerts = nils.count { it.riskLevel == NilRiskLevel.FLOOR_INFLATION_ALERT }
@@ -82,11 +85,13 @@ class CfbDynastyViewModel(
             totalWeeklyHoursUsed = hoursUsed,
             highFlipRiskRecruits = flipRisks
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = CfbDynastyUiState()
-    )
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = CfbDynastyUiState()
+        )
 
     fun selectTab(tab: CfbDynastyDeckTab) {
         selectedTabFlow.value = tab

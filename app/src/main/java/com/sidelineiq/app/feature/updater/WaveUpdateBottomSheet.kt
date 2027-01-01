@@ -39,11 +39,14 @@ fun WaveUpdateBottomSheet(
     leftHandedGrip: Boolean,
     rapidSnap64Dp: Boolean,
     autoTheaterDimming: Boolean,
+    backupStatusBanner: String?,
     onDismiss: () -> Unit,
     onToggleAutoUpdate: (Boolean) -> Unit,
     onToggleLeftHandedGrip: (Boolean) -> Unit,
     onToggleRapidSnap64Dp: (Boolean) -> Unit,
     onToggleAutoTheaterDimming: (Boolean) -> Unit,
+    onExportJsonBackup: () -> Unit,
+    onRestoreJsonBackup: () -> Unit,
     onWipeAllLocalData: () -> Unit,
     onCheckNow: () -> Unit,
     onDownloadAndInstall: () -> Unit,
@@ -65,7 +68,7 @@ fun WaveUpdateBottomSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "100-WAVE OTA & WAVE 001 ERGONOMICS",
+                text = "100-WAVE OTA, ERGONOMICS & JSON VAULT",
                 style = MaterialTheme.typography.titleMedium,
                 color = CfbEmerald
             )
@@ -149,7 +152,7 @@ fun WaveUpdateBottomSheet(
                             color = Color.White
                         )
                         Text(
-                            text = rel.changelog.take(700),
+                            text = rel.changelog.take(850),
                             style = MaterialTheme.typography.labelSmall,
                             color = HudMutedText
                         )
@@ -208,6 +211,45 @@ fun WaveUpdateBottomSheet(
                 containerColor = SidelineCard,
                 contentColor = Color.White
             )
+
+            // [W004.7] Exported JSON Backup / Restore of the entire Room WAL database via Android 18 ACTION_CREATE_DOCUMENT
+            backupStatusBanner?.let { banner ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = SidelineCard,
+                    border = BorderStroke(1.dp, CfbEmerald),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = banner,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CfbEmerald,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BigThumbButton(
+                    text = "Export JSON Backup",
+                    subLabel = "All 11 Room tables [W004.7]",
+                    onClick = onExportJsonBackup,
+                    modifier = Modifier.weight(1f),
+                    containerColor = MaddenElectricBlue,
+                    contentColor = Color.Black
+                )
+                BigThumbButton(
+                    text = "Restore JSON",
+                    subLabel = "Import backup file",
+                    onClick = onRestoreJsonBackup,
+                    modifier = Modifier.weight(1f),
+                    containerColor = SidelineCard,
+                    contentColor = TacticalAmber
+                )
+            }
 
             BigThumbButton(
                 text = "Wipe All Local Data (Clean Slate)",

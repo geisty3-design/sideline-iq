@@ -77,8 +77,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           WAVE_NUM=$(grep '^wave.number=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          WAVE_START=$(grep '^wave.rangeStart=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
           WAVE_TITLE=$(grep '^wave.title=' wave.properties | cut -d'=' -f2-)
           WAVE_PAD=$(printf "%03d" "${WAVE_NUM:-0}")
+          START_NUM="${WAVE_START:-$WAVE_NUM}"
           TAG="wave-${WAVE_PAD}-b${GITHUB_RUN_NUMBER}"
 
           NOTES_FILE="release_notes.md"
@@ -86,10 +88,14 @@ jobs:
             echo "## Sideline IQ — Wave ${WAVE_PAD}: ${WAVE_TITLE}"
             echo ""
             echo "- **Direct Phone Download & In-App Auto-OTA Asset:** \`sideline-iq-pixel10proxl.apk\`"
-            echo "- **OTA Version Code:** \`$((10000 + WAVE_NUM * 100 + GITHUB_RUN_NUMBER))\` (Signed with persistent OTA key — upgrades in-place without wiping Room DB)"
+            echo "- **OTA Version Code:** \`$((10000 + WAVE_NUM * 100 + GITHUB_RUN_NUMBER))\` (Signed with persistent OTA key — upgrades in-place with lossless Room WAL migration)"
             echo ""
             if [ "${WAVE_NUM:-0}" -gt 0 ] && [ -f "docs/SIDELINE_IQ_100_WAVE_UPDATE_MANUAL.md" ]; then
-              awk "/^### Wave ${WAVE_PAD} /{flag=1; print; next} /^### Wave |^---/{if(flag) exit} flag" docs/SIDELINE_IQ_100_WAVE_UPDATE_MANUAL.md
+              for (( w=START_NUM; w<=WAVE_NUM; w++ )); do
+                W_PAD=$(printf "%03d" "$w")
+                awk "/^### Wave ${W_PAD} /{flag=1; print; next} /^### Wave |^---/{if(flag) exit} flag" docs/SIDELINE_IQ_100_WAVE_UPDATE_MANUAL.md
+                echo ""
+              done
             else
               echo "Includes Milestones 1–4 (Game-Day HUD, CFB 27 Dynasty & Smart NIL, Madden 27 Front Office & Webhook, 5x Telephoto Couch-to-TV OCR) + In-App GitHub Wave Auto-Updater."
             fi

@@ -54,6 +54,9 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
     fun observePlayLogsForSession(sessionId: Long): Flow<List<PlayCallLogEntity>> =
         gameDayDao.observePlayLogs(sessionId)
 
+    fun observeSituationalPlayLogs(sessionId: Long, down: Int, fieldZone: FieldZone): Flow<List<PlayCallLogEntity>> =
+        gameDayDao.observeSituationalPlayLogs(sessionId, down, fieldZone)
+
     fun observePlaybookCountersForGame(gameTitle: GameTitle): Flow<List<PlaybookCounterNoteEntity>> =
         gameDayDao.observeActiveProgram(gameTitle).flatMapLatest { program ->
             if (program == null) flowOf(emptyList()) else gameDayDao.observePlaybookCounters(program.id)

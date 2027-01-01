@@ -196,4 +196,156 @@ class SidelineIqEnginesTest {
         assertTrue(com.sidelineiq.app.core.designsystem.ErgonomicZoneValidator.isInteractiveNodeAllowed(1197f))
         assertTrue(com.sidelineiq.app.core.designsystem.ErgonomicZoneValidator.isInteractiveNodeAllowed(2850f))
     }
+
+    @Test
+    fun wave002_kpwWindCoffinCornerAndBreakEvenThreshold() {
+        val calmHighKpw = GameDayCoachingEngines.evaluateFourthDown(
+            gameTitle = GameTitle.MADDEN_27,
+            yardsToGain = 6,
+            yardLineFromOwnGoal = 53, // Opp 47 -> 64-yd FG
+            hashMark = HashMark.MIDDLE,
+            scoreDiff = -2,
+            quarter = 4,
+            clockSecondsRemaining = 55,
+            kickerKpw = 99,
+            windMph = 14,
+            windAxis = com.sidelineiq.app.core.model.WindVectorAxis.HEAD_OR_TAIL
+        )
+        val headwindLowKpw = GameDayCoachingEngines.evaluateFourthDown(
+            gameTitle = GameTitle.MADDEN_27,
+            yardsToGain = 6,
+            yardLineFromOwnGoal = 53,
+            hashMark = HashMark.MIDDLE,
+            scoreDiff = -2,
+            quarter = 4,
+            clockSecondsRemaining = 55,
+            kickerKpw = 74,
+            windMph = -16,
+            windAxis = com.sidelineiq.app.core.model.WindVectorAxis.HEAD_OR_TAIL
+        )
+        assertTrue(calmHighKpw.maxEffectiveFgRangeYards > headwindLowKpw.maxEffectiveFgRangeYards + 15)
+        assertTrue(calmHighKpw.fieldGoalMakeProbPct > headwindLowKpw.fieldGoalMakeProbPct)
+        assertTrue(calmHighKpw.breakEvenConversionPct in 12..95)
+        // [W002.5] Gray-zone coffin-corner punt pins opponent inside the 10
+        assertEquals(8, calmHighKpw.projectedOppStartYardLine)
+        assertEquals(39, calmHighKpw.expectedNetPuntYards)
+    }
+
+    @Test
+    fun wave002_cfb3OtShootoutAndMaddenPlayoffVsRegularSeasonOvertime() {
+        val cfb3Ot = GameDayCoachingEngines.evaluateTwoPointChart(
+            scoreDiffAfterSix = 0,
+            quarter = 5,
+            clockSecondsRemaining = 0,
+            gameTitle = GameTitle.CFB_27,
+            overtimePeriod = 3
+        )
+        assertTrue(cfb3Ot.shouldGoForTwo)
+        assertTrue(cfb3Ot.headline.contains("3OT"))
+
+        // At 0:22 left in Q4 down 1 after TD: Madden Reg Season walks off with 2-Pt, Playoff OT kicks PAT
+        val maddenReg = GameDayCoachingEngines.evaluateTwoPointChart(
+            scoreDiffAfterSix = -1,
+            quarter = 4,
+            clockSecondsRemaining = 22,
+            gameTitle = GameTitle.MADDEN_27,
+            isPostseason = false
+        )
+        val maddenPlayoff = GameDayCoachingEngines.evaluateTwoPointChart(
+            scoreDiffAfterSix = -1,
+            quarter = 4,
+            clockSecondsRemaining = 22,
+            gameTitle = GameTitle.MADDEN_27,
+            isPostseason = true
+        )
+        assertTrue(maddenReg.shouldGoForTwo)
+        assertFalse(maddenPlayoff.shouldGoForTwo)
+    }
+
+    @Test
+    fun wave003_cfbFirstDownStopAccelClockDefTimeoutAndIntentionalSafety() {
+        val cfbUnder2 = GameDayCoachingEngines.calculateClockBurn(
+            gameTitle = GameTitle.CFB_27,
+            leadPoints = -4,
+            clockSecondsRemaining = 95,
+            oppTimeouts = 2,
+            currentDown = 1,
+            quarter = 4,
+            yardLineFromOwnGoal = 68
+        )
+        val maddenUnder2 = GameDayCoachingEngines.calculateClockBurn(
+            gameTitle = GameTitle.MADDEN_27,
+            leadPoints = -4,
+            clockSecondsRemaining = 95,
+            oppTimeouts = 2,
+            currentDown = 1,
+            quarter = 4,
+            yardLineFromOwnGoal = 68
+        )
+        assertTrue(cfbUnder2.twoMinuteTempo.cfbFirstDownChainFreezeActive)
+        assertFalse(maddenUnder2.twoMinuteTempo.cfbFirstDownChainFreezeActive)
+        assertEquals(3, cfbUnder2.twoMinuteTempo.spikeClockCostSeconds)
+        assertTrue(cfbUnder2.twoMinuteTempo.hurryUpWarpCostSeconds in 8..14)
+
+        // [W003.3] Defensive timeout pre-2:00 hold (2:06) vs call immediately (2:25)
+        val holdAt206 = GameDayCoachingEngines.calculateClockBurn(
+            gameTitle = GameTitle.MADDEN_27,
+            leadPoints = -3,
+            clockSecondsRemaining = 126,
+            oppTimeouts = 3,
+            currentDown = 2,
+            quarter = 4,
+            myTimeouts = 2,
+            weHavePossession = false
+        )
+        val callAt225 = GameDayCoachingEngines.calculateClockBurn(
+            gameTitle = GameTitle.MADDEN_27,
+            leadPoints = -3,
+            clockSecondsRemaining = 145,
+            oppTimeouts = 3,
+            currentDown = 2,
+            quarter = 4,
+            myTimeouts = 2,
+            weHavePossession = false
+        )
+        assertTrue(holdAt206.defensiveTimeoutDirective.contains("HOLD"))
+        assertTrue(callAt225.defensiveTimeoutDirective.contains("CALL TO IMMEDIATELY"))
+
+        // [W003.4] Intentional safety drain on 4th down up +5 with 0:07 left
+        val safetyDrain = GameDayCoachingEngines.calculateClockBurn(
+            gameTitle = GameTitle.CFB_27,
+            leadPoints = 5,
+            clockSecondsRemaining = 7,
+            oppTimeouts = 1,
+            currentDown = 4,
+            quarter = 4
+        )
+        assertTrue(safetyDrain.intentionalSafetyDirective?.contains("INTENTIONAL SAFETY") == true)
+    }
+
+    @Test
+    fun wave004_compositeIndexSqlAndJsonBackupRoundTripSerialization() {
+        val sql = com.sidelineiq.app.data.local.SidelineIqDatabase.COMPOSITE_SITUATIONAL_INDEX_SQL
+        assertTrue(sql.contains("index_play_call_logs_sessionId_down_fieldZone"))
+        assertTrue(sql.contains("(`sessionId`, `down`, `fieldZone`)"))
+
+        val payload = com.sidelineiq.app.data.backup.SidelineFullBackupPayload(
+            programs = listOf(
+                com.sidelineiq.app.data.local.entity.CoachProgramEntity(
+                    id = 7L,
+                    gameTitle = GameTitle.CFB_27,
+                    teamName = "Custom User Dynasty",
+                    seasonYear = 2028,
+                    weekNumber = 9,
+                    conferenceOrDivision = "SEC",
+                    offensivePlaybook = "Custom Spread",
+                    defensivePlaybook = "3-3-5 Tite"
+                )
+            )
+        )
+        val json = com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager.encodePayloadToJson(payload)
+        val restored = com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager.decodePayloadFromJson(json)
+        assertEquals(1, restored.programs.size)
+        assertEquals("Custom User Dynasty", restored.programs.first().teamName)
+    }
 }

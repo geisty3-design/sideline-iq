@@ -3,6 +3,7 @@ package com.sidelineiq.app.feature.tvocr
 import android.content.Context
 import android.net.Uri
 import androidx.camera.core.ImageProxy
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -31,11 +32,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class TvOcrUiState(
     val selectedTarget: OcrScreenTarget = OcrScreenTarget.RECRUIT_BOARD,
     val opticalZoomRatio: Float = 5.0f, // 1.0f, 2.0f, 5.0f (Pixel 10 Pro XL 48MP 5x Telephoto)
@@ -81,11 +84,13 @@ class TvOcrViewModel(
             memoryHealth = meta.second,
             statusBanner = meta.third
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = TvOcrUiState()
-    )
+    }
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = TvOcrUiState()
+        )
 
     fun selectTarget(target: OcrScreenTarget) {
         targetFlow.value = target
