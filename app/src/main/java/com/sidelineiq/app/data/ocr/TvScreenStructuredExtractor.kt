@@ -248,7 +248,7 @@ class TvScreenStructuredExtractor(
         return listOf(
             when (target) {
                 OcrScreenTarget.RECRUIT_BOARD -> OcrExtractedFieldRow("TV Recruit Target", "WR", 4, 50, "Adjust metrics below & commit")
-                OcrScreenTarget.CAP_TABLE -> OcrExtractedFieldRow("TV Cap Contract", "EDGE", 89, 18, "Adjust OVR / $M & commit")
+                OcrScreenTarget.CAP_TABLE -> OcrExtractedFieldRow("TV Cap Contract", "EDGE", 89, 18, "Adjust OVR / \$M & commit")
                 OcrScreenTarget.BOX_SCORE -> OcrExtractedFieldRow("Live TV Scoreboard", "SCORE", 27, 24, "Syncs into active Game-Day HUD")
                 OcrScreenTarget.DEPTH_CHART -> OcrExtractedFieldRow("TV Starter Entry", "CB", 88, 1, "Adjust OVR / Depth & commit")
             }

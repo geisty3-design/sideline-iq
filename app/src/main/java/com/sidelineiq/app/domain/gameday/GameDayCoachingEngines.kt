@@ -271,7 +271,7 @@ object GameDayCoachingEngines {
             kneelsRequiredIfFirstDownNow = kneelsAfterFreshSet,
             maxClockBurnSecondsCurrentSeries = burnedThisSeries,
             projectedClockRemainingAfterSeries = simClock,
-            firstDownsNeededToIce = firstDownsNeededToIce,
+            firstDownsNeededToIce = firstDownsToIce,
             directive = directive
         )
     }
