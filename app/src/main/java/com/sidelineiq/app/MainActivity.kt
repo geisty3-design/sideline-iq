@@ -37,6 +37,9 @@ import com.sidelineiq.app.feature.madden27.MaddenFranchiseTopReadOnlyHud
 import com.sidelineiq.app.feature.madden27.MaddenFranchiseViewModel
 import com.sidelineiq.app.feature.tvocr.TvOcrBottomSheet
 import com.sidelineiq.app.feature.tvocr.TvOcrViewModel
+import com.sidelineiq.app.feature.updater.OtaStage
+import com.sidelineiq.app.feature.updater.WaveUpdateBottomSheet
+import com.sidelineiq.app.feature.updater.WaveUpdateViewModel
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -83,13 +86,35 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
             syncAuditDao = container.database.syncAuditDao()
         )
     )
+    val waveUpdaterVm: WaveUpdateViewModel = viewModel(
+        factory = WaveUpdateViewModel.factory(container.prefsRepository, container.waveOtaUpdateManager)
+    )
 
     val gameDayState by gameDayVm.uiState.collectAsStateWithLifecycle()
     val cfbState by cfbVm.uiState.collectAsStateWithLifecycle()
     val maddenState by maddenVm.uiState.collectAsStateWithLifecycle()
     val ocrState by ocrVm.uiState.collectAsStateWithLifecycle()
+    val waveState by waveUpdaterVm.uiState.collectAsStateWithLifecycle()
 
     var showTvOcrSheet by rememberSaveable { mutableStateOf(false) }
+    var showWaveUpdaterSheet by rememberSaveable { mutableStateOf(false) }
+    var hasAutoPromptedThisSession by rememberSaveable { mutableStateOf(false) }
+
+    // Automatically present 1-tap Install sheet when a new GitHub Wave APK finishes background staging
+    LaunchedEffect(waveState.stage) {
+        if (waveState.stage == OtaStage.READY_TO_INSTALL && !hasAutoPromptedThisSession) {
+            hasAutoPromptedThisSession = true
+            showWaveUpdaterSheet = true
+        }
+    }
+
+    val hasUpdateReady = waveState.stage == OtaStage.READY_TO_INSTALL ||
+        waveState.stage == OtaStage.UPDATE_AVAILABLE
+    val wavePillText = if (hasUpdateReady) {
+        "W%03d↑".format(waveState.latestRelease?.remoteWaveNumber ?: (waveState.installedWave + 1))
+    } else {
+        "W%03d".format(waveState.installedWave)
+    }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRouteName = backStackEntry?.destination?.route.orEmpty()
@@ -99,7 +124,6 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
         BottomNavSection.PROGRAM_OFFICE
     }
 
-    // When coach flips between CFB 27 and MADDEN 27 while inside Program Office, swap Dynasty <-> Front Office route
     LaunchedEffect(activeGame) {
         if (activeSection == BottomNavSection.PROGRAM_OFFICE) {
             val targetRoute: Any = if (activeGame == GameTitle.CFB_27) CfbDynastyHubRoute else MaddenFranchiseHubRoute
@@ -128,6 +152,9 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                         }
                     },
                     onOpenTvOcr = { showTvOcrSheet = true },
+                    waveBadgeLabel = wavePillText,
+                    hasWaveUpdateReady = hasUpdateReady,
+                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
                     topReadOnlyHud = { GameDayTopReadOnlyHud(state = gameDayState) },
                     bottomThumbDeck = {
                         GameDayBottomThumbDeck(
@@ -162,6 +189,9 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                         }
                     },
                     onOpenTvOcr = { showTvOcrSheet = true },
+                    waveBadgeLabel = wavePillText,
+                    hasWaveUpdateReady = hasUpdateReady,
+                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
                     topReadOnlyHud = { CfbDynastyTopReadOnlyHud(state = cfbState) },
                     bottomThumbDeck = {
                         CfbDynastyBottomThumbDeck(
@@ -192,6 +222,9 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                         }
                     },
                     onOpenTvOcr = { showTvOcrSheet = true },
+                    waveBadgeLabel = wavePillText,
+                    hasWaveUpdateReady = hasUpdateReady,
+                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
                     topReadOnlyHud = { MaddenFranchiseTopReadOnlyHud(state = maddenState) },
                     bottomThumbDeck = {
                         MaddenFranchiseBottomThumbDeck(
@@ -220,6 +253,18 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                 onCommitStagedRows = {
                     ocrVm.commitStagedRowsToRoom { showTvOcrSheet = false }
                 }
+            )
+        }
+
+        if (showWaveUpdaterSheet) {
+            WaveUpdateBottomSheet(
+                state = waveState,
+                onDismiss = { showWaveUpdaterSheet = false },
+                onToggleAutoUpdate = waveUpdaterVm::setAutoUpdateEnabled,
+                onCheckNow = { waveUpdaterVm.checkForWaveUpdate(autoDownloadIfNewer = false) },
+                onDownloadAndInstall = { waveUpdaterVm.downloadAndStageUpdate(autoPromptInstall = true) },
+                onInstallReadyApk = waveUpdaterVm::triggerInstallStagedApk,
+                onOpenPermissionSettings = waveUpdaterVm::openInstallPermissionSettings
             )
         }
     }

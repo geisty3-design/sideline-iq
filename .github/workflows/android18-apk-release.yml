@@ -1,4 +1,4 @@
-name: Build Android 18 Pixel 10 Pro XL APK
+name: Build Android 18 Pixel 10 Pro XL Wave OTA APK
 
 on:
   push:
@@ -21,19 +21,30 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Android 18 Preview SDK ("Dev") & Build-Tools 37.0.2 Guardrail
+      - name: Install Android 18 Preview SDK ("Dev") & Build-Tools Guardrail
         run: |
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          if "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --list | grep -q "platforms;android-Dev"; then
-            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-Dev" "platforms;android-36" "build-tools;37.0.2"
+          SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          AVAILABLE=$("$SDKM" --list 2>/dev/null || true)
+
+          if echo "$AVAILABLE" | grep -q "build-tools;37.0.2"; then
+            BT_VER="37.0.2"
+          elif echo "$AVAILABLE" | grep -q "build-tools;36.0.0"; then
+            BT_VER="36.0.0"
+          else
+            BT_VER="35.0.0"
+          fi
+          echo "SIDELINE_BUILD_TOOLS=${BT_VER}" >> "$GITHUB_ENV"
+
+          if echo "$AVAILABLE" | grep -q "platforms;android-Dev"; then
+            "$SDKM" "platforms;android-Dev" "platforms;android-36" "build-tools;${BT_VER}"
             echo "SIDELINE_SDK_CHANNEL=preview" >> "$GITHUB_ENV"
-          elif "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --list | grep -q "platforms;android-38"; then
-            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-38" "platforms;android-36" "build-tools;37.0.2"
+          elif echo "$AVAILABLE" | grep -q "platforms;android-38"; then
+            "$SDKM" "platforms;android-38" "platforms;android-36" "build-tools;${BT_VER}"
             echo "SIDELINE_SDK_CHANNEL=stable38" >> "$GITHUB_ENV"
           else
-            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+            "$SDKM" "platforms;android-36" "build-tools;${BT_VER}"
             echo "SIDELINE_SDK_CHANNEL=local36" >> "$GITHUB_ENV"
-            echo "SIDELINE_BUILD_TOOLS=35.0.0" >> "$GITHUB_ENV"
           fi
 
       - name: Setup Gradle 8.13
@@ -41,27 +52,48 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Run Unit Tests & Assemble Pixel 10 Pro XL Debug APK
+      - name: Run Unit Tests & Assemble OTA-Signed Pixel 10 Pro XL APK
         run: |
-          EXTRA_ARGS="-Psideline.sdkChannel=${SIDELINE_SDK_CHANNEL:-preview}"
-          if [ -n "${SIDELINE_BUILD_TOOLS:-}" ]; then
-            EXTRA_ARGS="$EXTRA_ARGS -Psideline.buildTools=${SIDELINE_BUILD_TOOLS}"
-          fi
-          gradle testDebugUnitTest assembleDebug $EXTRA_ARGS --no-daemon
-          cp app/build/outputs/apk/debug/*.apk sideline-iq-pixel10proxl-debug.apk
+          gradle testDebugUnitTest assembleDebug \
+            -Psideline.sdkChannel="${SIDELINE_SDK_CHANNEL}" \
+            -Psideline.buildTools="${SIDELINE_BUILD_TOOLS}" \
+            -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
+            --no-daemon
+          APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          cp "$APK_PATH" sideline-iq-pixel10proxl.apk
 
       - name: Upload Downloadable APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: sideline-iq-pixel10proxl-apk
-          path: sideline-iq-pixel10proxl-debug.apk
+          path: sideline-iq-pixel10proxl.apk
 
-      - name: Publish Direct-Download APK to GitHub Releases
+      - name: Publish Wave OTA Release to GitHub Releases
         if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="v1.0.0-android18-b${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" sideline-iq-pixel10proxl-debug.apk \
-            --title "Sideline IQ (${TAG}) — Pixel 10 Pro XL Android 18 APK" \
-            --notes "Tap **sideline-iq-pixel10proxl-debug.apk** below on your Google Pixel 10 Pro XL (Android 18 Beta / API 38) to download and install directly."
+          WAVE_NUM=$(grep '^wave.number=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          WAVE_TITLE=$(grep '^wave.title=' wave.properties | cut -d'=' -f2-)
+          WAVE_PAD=$(printf "%03d" "${WAVE_NUM:-0}")
+          TAG="wave-${WAVE_PAD}-b${GITHUB_RUN_NUMBER}"
+
+          # Extract matching Wave changelog from the 100-Wave Update Manual when wave > 0
+          NOTES_FILE="release_notes.md"
+          {
+            echo "## Sideline IQ — Wave ${WAVE_PAD}: ${WAVE_TITLE}"
+            echo ""
+            echo "- **Direct Phone Install / In-App Auto-OTA Asset:** \`sideline-iq-pixel10proxl.apk\`"
+            echo "- **OTA Version Code:** \`$((10000 + WAVE_NUM * 100 + GITHUB_RUN_NUMBER))\` (Signed with persistent OTA key — upgrades in-place without wiping Room DB)"
+            echo ""
+            if [ "${WAVE_NUM:-0}" -gt 0 ] && [ -f "docs/SIDELINE_IQ_100_WAVE_UPDATE_MANUAL.md" ]; then
+              awk "/^### Wave ${WAVE_PAD} /{flag=1; print; next} /^### Wave |^---/{if(flag) exit} flag" docs/SIDELINE_IQ_100_WAVE_UPDATE_MANUAL.md
+            else
+              echo "Includes Milestones 1–4 (Game-Day HUD, CFB 27 Dynasty & Smart NIL, Madden 27 Front Office & Webhook, 5x Telephoto Couch-to-TV OCR) + In-App GitHub Wave Auto-Updater."
+            fi
+          } > "$NOTES_FILE"
+
+          gh release create "$TAG" sideline-iq-pixel10proxl.apk \
+            --title "Wave ${WAVE_PAD}: ${WAVE_TITLE} (Build #${GITHUB_RUN_NUMBER})" \
+            --notes-file "$NOTES_FILE" \
+            --latest

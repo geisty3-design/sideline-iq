@@ -162,4 +162,28 @@ class SidelineIqEnginesTest {
         assertEquals(42L, bridged.linkedCfbRecruitId)
         assertEquals("A+", bridged.scoutingLetterGrade)
     }
+
+    @Test
+    fun waveOtaUpdater_parsesWaveTagsAndDetectsNewerReleasesAndMajorUpgrades() {
+        val dto = com.sidelineiq.app.data.updater.GitHubReleaseDto(
+            tagName = "wave-005-b3",
+            name = "Wave 005: Android 18 Platform Stability",
+            body = "7 Major Upgrade improvements",
+            assets = listOf(
+                com.sidelineiq.app.data.updater.GitHubAssetDto(
+                    name = "sideline-iq-pixel10proxl.apk",
+                    size = 9_400_000L,
+                    browserDownloadUrl = "https://github.com/geisty3-design/sideline-iq/releases/download/wave-005-b3/sideline-iq-pixel10proxl.apk"
+                )
+            )
+        )
+        val parsed = com.sidelineiq.app.data.updater.WaveOtaUpdateManager.parseReleaseInfo(
+            dto = dto,
+            installedVersionCode = 10_001 // Wave 000, build 1
+        )
+        assertEquals(5, parsed.remoteWaveNumber)
+        assertEquals(10_503, parsed.remoteVersionCode)
+        assertTrue(parsed.isMajorUpgrade)
+        assertTrue(parsed.isNewerThanInstalled)
+    }
 }

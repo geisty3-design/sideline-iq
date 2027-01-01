@@ -63,6 +63,9 @@ fun ThumbZoneScaffold(
     onToggleGame: (GameTitle) -> Unit,
     onSelectSection: (BottomNavSection) -> Unit,
     onOpenTvOcr: () -> Unit,
+    waveBadgeLabel: String = "W000",
+    hasWaveUpdateReady: Boolean = false,
+    onOpenWaveUpdater: () -> Unit = {},
     topReadOnlyHud: @Composable ColumnScope.() -> Unit,
     bottomThumbDeck: @Composable ColumnScope.() -> Unit
 ) {
@@ -115,7 +118,7 @@ fun ThumbZoneScaffold(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Persistent Bottom Thumb Bar: CFB 27 <-> Madden 27 Toggle + 5x TV Snap + Section Nav
+            // Persistent Bottom Thumb Bar: CFB 27 <-> Madden 27 Toggle + Wave OTA + 5x TV Snap + Section Nav
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = SidelineCard,
@@ -128,7 +131,7 @@ fun ThumbZoneScaffold(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         // Game Mode Pill
@@ -163,7 +166,7 @@ fun ThumbZoneScaffold(
                                         width = if (selected) 1.5.dp else 1.dp,
                                         color = if (selected) MaterialTheme.colorScheme.primary else SidelineCardBorder
                                     ),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
                                 ) {
                                     Text(
                                         text = game.shortLabel,
@@ -173,6 +176,31 @@ fun ThumbZoneScaffold(
                                     )
                                 }
                             }
+                        }
+
+                        // 100-Wave GitHub Auto-OTA Trigger Pill
+                        OutlinedButton(
+                            onClick = {
+                                view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                onOpenWaveUpdater()
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (hasWaveUpdateReady) CfbEmerald else OledTrueBlack,
+                                contentColor = if (hasWaveUpdateReady) Color.Black else CfbEmerald
+                            ),
+                            border = BorderStroke(
+                                width = 1.5.dp,
+                                color = if (hasWaveUpdateReady) CfbEmerald else SidelineCardBorder
+                            ),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = waveBadgeLabel,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold
+                            )
                         }
 
                         // 5x Telephoto Couch-to-TV OCR Trigger
@@ -187,7 +215,7 @@ fun ThumbZoneScaffold(
                                 containerColor = TacticalAmber,
                                 contentColor = Color.Black
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.CameraAlt,

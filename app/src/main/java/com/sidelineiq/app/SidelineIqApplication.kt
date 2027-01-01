@@ -10,6 +10,7 @@ import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.DynastyRepository
 import com.sidelineiq.app.data.repository.GameDayRepository
 import com.sidelineiq.app.data.repository.MaddenFranchiseRepository
+import com.sidelineiq.app.data.updater.WaveOtaUpdateManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +39,9 @@ class SidelineAppContainer(context: Application) {
             franchiseDao = database.franchiseDao(),
             syncAuditDao = database.syncAuditDao()
         )
+    }
+    val waveOtaUpdateManager: WaveOtaUpdateManager by lazy {
+        WaveOtaUpdateManager(context)
     }
 }
 

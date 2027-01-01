@@ -1,6 +1,7 @@
 package com.sidelineiq.app.data.repository
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -17,6 +18,7 @@ class CoachPreferencesRepository(private val context: Context) {
         val ACTIVE_GAME = stringPreferencesKey("active_game_title")
         val DEFAULT_TV_ZOOM = floatPreferencesKey("default_tv_optical_zoom")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_helium_api_key")
+        val AUTO_WAVE_OTA_ENABLED = booleanPreferencesKey("auto_wave_ota_enabled")
     }
 
     val activeGameFlow: Flow<GameTitle> = context.sidelineDataStore.data.map { prefs ->
@@ -30,6 +32,11 @@ class CoachPreferencesRepository(private val context: Context) {
 
     val geminiApiKeyFlow: Flow<String> = context.sidelineDataStore.data.map { prefs ->
         prefs[Keys.GEMINI_API_KEY].orEmpty()
+    }
+
+    /** Automatically checks GitHub Releases on launch and pre-downloads newer Wave APKs when true. */
+    val autoWaveOtaEnabledFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
+        prefs[Keys.AUTO_WAVE_OTA_ENABLED] ?: true
     }
 
     suspend fun setActiveGame(gameTitle: GameTitle) {
@@ -47,6 +54,12 @@ class CoachPreferencesRepository(private val context: Context) {
     suspend fun setGeminiApiKey(apiKey: String) {
         context.sidelineDataStore.edit { prefs ->
             prefs[Keys.GEMINI_API_KEY] = apiKey.trim()
+        }
+    }
+
+    suspend fun setAutoWaveOtaEnabled(enabled: Boolean) {
+        context.sidelineDataStore.edit { prefs ->
+            prefs[Keys.AUTO_WAVE_OTA_ENABLED] = enabled
         }
     }
 }

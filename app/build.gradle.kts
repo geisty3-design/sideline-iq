@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -10,6 +11,22 @@ plugins {
 
 val sdkChannel = providers.gradleProperty("sideline.sdkChannel").getOrElse("preview")
 val pinnedBuildTools = providers.gradleProperty("sideline.buildTools").getOrElse("37.0.2")
+val ciRunSeq = providers.gradleProperty("sideline.runNumber").getOrElse("1").toIntOrNull() ?: 1
+
+val waveProps = Properties().apply {
+    val waveFile = rootProject.file("wave.properties")
+    if (waveFile.exists()) {
+        waveFile.inputStream().use { load(it) }
+    }
+}
+val currentWave = waveProps.getProperty("wave.number", "0").toIntOrNull() ?: 0
+val majorUpgrade = waveProps.getProperty("wave.majorUpgrade", "0").toIntOrNull() ?: 0
+val waveTitle = waveProps.getProperty("wave.title", "Foundation Release")
+val githubRepo = waveProps.getProperty("wave.githubRepo", "geisty3-design/sideline-iq")
+
+// Monotonic versionCode guarantees seamless in-place OTA APK upgrades across Waves 0 -> 100 without wiping Room DB
+val computedVersionCode = 10_000 + (currentWave * 100) + (ciRunSeq.coerceIn(1, 99))
+val computedVersionName = "1.${currentWave}.${ciRunSeq}-wave%03d".format(currentWave)
 
 android {
     namespace = "com.sidelineiq.app"
@@ -24,6 +41,15 @@ android {
     // Build-Tools Guardrail: pins 37.0.2 by default if 38.0.0-rc1 fails Gradle sync
     buildToolsVersion = pinnedBuildTools
 
+    signingConfigs {
+        create("ota") {
+            storeFile = file("keystore/sideline-iq-ota.jks")
+            storePassword = System.getenv("SIDELINE_KEYSTORE_PASS") ?: "sidelineiq2027"
+            keyAlias = System.getenv("SIDELINE_KEY_ALIAS") ?: "sidelineiq_ota"
+            keyPassword = System.getenv("SIDELINE_KEY_PASS") ?: "sidelineiq2027"
+        }
+    }
+
     defaultConfig {
         applicationId = "com.sidelineiq.app"
         minSdk = 36
@@ -34,8 +60,13 @@ android {
             else -> targetSdkPreview = "Dev"
         }
 
-        versionCode = 1
-        versionName = "1.0.0-android18-beta"
+        versionCode = computedVersionCode
+        versionName = computedVersionName
+
+        buildConfigField("int", "CURRENT_WAVE", currentWave.toString())
+        buildConfigField("int", "MAJOR_UPGRADE", majorUpgrade.toString())
+        buildConfigField("String", "WAVE_TITLE", "\"${waveTitle.replace("\"", "'")}\"")
+        buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -45,9 +76,9 @@ android {
 
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            // Keep consistent applicationId + OTA signing key across GitHub Actions runners so every wave updates in-place!
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("ota")
         }
         release {
             isMinifyEnabled = true
@@ -56,8 +87,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Sign debug-installable release verification builds if no release keystore is injected
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("ota")
         }
     }
 
@@ -75,7 +105,6 @@ android {
     lint {
         abortOnError = true
         checkReleaseBuilds = true
-        // Enforce explicit URI grants required for apps targeting Android 18 (API 38)
         informational += setOf("MissingExplicitUriGrant")
     }
 
@@ -121,7 +150,6 @@ dependencies {
     ksp(libs.androidx.room.compiler)
 
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.security.crypto)
 
     // CameraX 1.5+ ONLY — Zero deprecated android.hardware.Camera (Camera1 throws on API 38)
     implementation(libs.androidx.camera.core)
