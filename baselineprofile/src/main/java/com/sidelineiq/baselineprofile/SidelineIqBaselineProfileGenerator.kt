@@ -7,7 +7,6 @@ import androidx.benchmark.macro.StartupTimingMetric
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.benchmark.macro.junit4.MacrobenchmarkRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.filters.LargeTest
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Until
 import org.junit.Rule
@@ -19,7 +18,6 @@ import org.junit.runner.RunWith
  * (1344 x 2992, 1-120Hz LTPO OLED, Tensor G5 ART ahead-of-time compilation on Android 18 / API 38).
  */
 @RunWith(AndroidJUnit4::class)
-@LargeTest
 class SidelineIqBaselineProfileGenerator {
 
     @get:Rule
