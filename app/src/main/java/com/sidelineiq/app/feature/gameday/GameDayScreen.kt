@@ -44,6 +44,8 @@ import com.sidelineiq.app.core.designsystem.AlertCrimson
 import com.sidelineiq.app.core.designsystem.BigThumbButton
 import com.sidelineiq.app.core.designsystem.CfbEmerald
 import com.sidelineiq.app.core.designsystem.CoverageShellDiagramCanvas
+import com.sidelineiq.app.core.designsystem.DynastyDashboardMatchupBanner
+import com.sidelineiq.app.core.designsystem.DynastyDashboardTeamHeaderCard
 import com.sidelineiq.app.core.designsystem.HudMutedText
 import com.sidelineiq.app.core.designsystem.HudReadoutCard
 import com.sidelineiq.app.core.designsystem.OledTrueBlack
@@ -65,6 +67,7 @@ import com.sidelineiq.app.core.model.PlayOutcomeTag
 import com.sidelineiq.app.core.model.WindVectorAxis
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
+import com.sidelineiq.app.domain.ai.OnDeviceCoachingBrain
 import com.sidelineiq.app.domain.gameday.FourthDownCall
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -76,31 +79,20 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
     val program = state.program
 
     if (session == null) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            SidelineTradingCardAvatar(
-                imagePath = program?.teamLogoPath.orEmpty(),
-                monogramText = program?.teamName?.take(3) ?: state.activeGame.shortLabel.take(3),
-                accentColor = MaterialTheme.colorScheme.primary,
-                size = 44.dp
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${state.activeGame.shortLabel} • VISUAL SIDELINE TABLET (CLEAN SLATE)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = program?.teamName ?: "Set Up Your Program & Matchup",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+        DynastyDashboardTeamHeaderCard(
+            crestImagePath = program?.teamLogoPath.orEmpty(),
+            crestMonogram = program?.teamName?.take(3) ?: state.activeGame.shortLabel.take(3),
+            leagueBadge = "${state.activeGame.shortLabel} • DYNASTY DASHBOARD SIDELINE",
+            teamHeadline = program?.teamName ?: "Set Up Your Program & Matchup",
+            ovrLabel = "--",
+            offLabel = program?.offensivePlaybook?.take(4)?.ifBlank { "--" } ?: "--",
+            defLabel = program?.defensivePlaybook?.take(4)?.ifBlank { "--" } ?: "--",
+            capOrNilPill = "${state.customCounters.size} PLAYS",
+            gaugeValueText = "WK ${program?.weekNumber ?: 1}",
+            gaugeCaption = "Ready",
+            gaugeProgress = 0.15f,
+            accentColor = MaterialTheme.colorScheme.primary
+        )
         // [W006.4] Live 100-yard OLED Turf Visualizer even on clean slate before kickoff
         SidelineFieldCanvas(
             gameTitle = state.activeGame,
@@ -142,45 +134,27 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
         else -> MaterialTheme.colorScheme.primary
     }
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SidelineTradingCardAvatar(
-            imagePath = program?.teamLogoPath.orEmpty(),
-            monogramText = (program?.teamName ?: "TM").take(3),
-            accentColor = MaterialTheme.colorScheme.primary,
-            size = 42.dp
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "${state.activeGame.shortLabel} ($modeRuleBadge) • WK ${program?.weekNumber ?: 1} • $qLabel $clockFormatted • $possBadge",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "${program?.teamName ?: "My Team"} ${session.myScore} — ${session.oppScore} ${session.opponentName}",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "Timeouts: My ${session.myTimeouts} • Opp ${session.oppTimeouts}",
-                style = MaterialTheme.typography.labelSmall,
-                color = TacticalAmber
-            )
-        }
-        VisualGaugeRing(
-            valueText = "${fourth?.breakEvenConversionPct ?: 50}%",
-            caption = "Need >=",
-            progressFraction = (fourth?.breakEvenConversionPct ?: 50) / 100f,
-            ringColor = fourthAccent,
-            size = 46.dp
-        )
-    }
+    // [W010.6] Zero-latency local Tensor G5 tactical explanation rendered inside Dynasty Dashboard Matchup Banner
+    val localAiTacticalWhy = OnDeviceCoachingBrain.synthesizeTacticalExplanation(
+        gameTitle = state.activeGame,
+        down = session.currentDown,
+        yardsToGain = session.yardsToGain,
+        yardLineFromOwnGoal = session.yardLineFromOwnGoal,
+        hashMark = session.currentHash,
+        windMph = state.stadiumWindMph,
+        rec = fourth
+    )
+
+    DynastyDashboardMatchupBanner(
+        weekAndClockTag = "${state.activeGame.shortLabel} ($modeRuleBadge) • WK ${program?.weekNumber ?: 1} • $qLabel $clockFormatted • TO ${session.myTimeouts}-${session.oppTimeouts} • $possBadge",
+        myTeamLabel = program?.teamName ?: "My Team",
+        myScore = session.myScore,
+        oppTeamLabel = session.opponentName,
+        oppScore = session.oppScore,
+        callBadge = fourth?.let { "${it.recommendedCall.label} (+${it.winProbDeltaPct}%)" } ?: "LIVE",
+        tacticalSubtitle = localAiTacticalWhy,
+        accentColor = fourthAccent
+    )
 
     // [W006.4] Live 100-Yard OLED Football Turf Visualizer tracking ball spot, hash, 1st-down laser, FG arc & wind!
     SidelineFieldCanvas(
@@ -193,21 +167,6 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
         windAxis = state.windAxis
     )
 
-    // [W002.6] Highlight break-even conversion threshold (Need >= X%) directly on the Top 40% HUD 4th-down readout card
-    HudReadoutCard(
-        title = "${session.currentDown}TH & ${session.yardsToGain} @ $spotText (${session.currentHash.label})",
-        badgeText = fourth?.let { "Need >= ${it.breakEvenConversionPct}%" },
-        primaryValue = fourth?.let { "${it.recommendedCall.label} (+${it.winProbDeltaPct}% WP)" } ?: "READY",
-        secondaryLine = buildString {
-            append(fourth?.tacticalRationale ?: "")
-            fourth?.let {
-                append(" | Net Punt ~${it.expectedNetPuntYards}y (Opp OWN ${it.projectedOppStartYardLine})")
-            }
-            state.twoPointRec?.let { append(" | 2-Pt: ${it.headline}") }
-        },
-        accentColor = fourthAccent
-    )
-
     val tendency = state.tendencySnapshot
     val clock = state.clockBurnPlan
     val victoryGuaranteed = clock?.canKneelOutImmediately == true
@@ -215,10 +174,14 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
         " • ${session.wearAndTearSubAlert}"
     } else ""
 
-    // [W003.6] Red flashing border on Top 40% HUD clock card whenever Victory Formation kneel-out is guaranteed
+    // [W002.6] & [W003.6] Combined Situational Break-Even + Clock/Shell HUD card with flashing Victory Kneel border
     HudReadoutCard(
-        title = "CLOCK (${state.accelClockRunoff.label}) • SHELL ${state.selectedShell.shortLabel.uppercase(Locale.US)} (${tendency?.successRateWorkedPct ?: 0}%)",
-        badgeText = if (victoryGuaranteed) "VICTORY KNEEL" else null,
+        title = "${session.currentDown}TH & ${session.yardsToGain} @ $spotText (${session.currentHash.label}) • SHELL ${state.selectedShell.shortLabel.uppercase(Locale.US)} (${tendency?.successRateWorkedPct ?: 0}%)",
+        badgeText = when {
+            victoryGuaranteed -> "VICTORY KNEEL"
+            fourth != null -> "Need >= ${fourth.breakEvenConversionPct}%"
+            else -> null
+        },
         primaryValue = when {
             victoryGuaranteed -> "KNEEL OUT NOW"
             !state.weHavePossession -> "DEF TO GUIDE"
@@ -228,7 +191,11 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
         secondaryLine = if (victoryGuaranteed || !state.weHavePossession || clock?.intentionalSafetyDirective != null) {
             clock?.directive ?: ""
         } else {
-            "${tendency?.topCounterConcept ?: ""}$noteLine"
+            buildString {
+                append(tendency?.topCounterConcept ?: "")
+                state.twoPointRec?.let { append(" | 2-Pt: ${it.headline}") }
+                append(noteLine)
+            }
         },
         accentColor = if (victoryGuaranteed) AlertCrimson else MaterialTheme.colorScheme.primary,
         flashingRedBorder = victoryGuaranteed
@@ -755,11 +722,28 @@ fun ColumnScope.GameDayBottomThumbDeck(
                         )
                     }
 
-                    state.customCounters.forEach { note ->
+                    // [W010.3] Tensor G5 On-Device Vector Semantic Search across Custom Playbook Counter Notes
+                    var semanticCounterQuery by rememberSaveable { mutableStateOf("") }
+                    if (state.customCounters.isNotEmpty()) {
+                        SidelineTextField(
+                            value = semanticCounterQuery,
+                            onValueChange = { semanticCounterQuery = it },
+                            label = "Tensor G5 AI Counter Search (e.g. 'beater for cover 3 mable')"
+                        )
+                    }
+                    val rankedCounters = remember(semanticCounterQuery, state.customCounters) {
+                        OnDeviceCoachingBrain.rankPlaybookCounters(semanticCounterQuery, state.customCounters)
+                    }
+
+                    rankedCounters.forEach { scored ->
+                        val note = scored.note
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = SidelineCard,
-                            border = BorderStroke(1.dp, SidelineCardBorder),
+                            border = BorderStroke(
+                                1.dp,
+                                if (semanticCounterQuery.isNotBlank() && scored.similarityScore >= 0.35f) CfbEmerald else SidelineCardBorder
+                            ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -771,7 +755,7 @@ fun ColumnScope.GameDayBottomThumbDeck(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "[${note.targetShell.shortLabel}] ${note.formationName} — ${note.playName}",
+                                        text = "[${note.targetShell.shortLabel}] ${note.formationName} — ${note.playName} (${scored.matchBadge})",
                                         style = MaterialTheme.typography.labelLarge
                                     )
                                     if (note.primaryReadAndHotRoute.isNotBlank()) {

@@ -389,30 +389,9 @@ class TvOcrViewModel(
             when (target) {
                 OcrScreenTarget.RECRUIT_BOARD -> {
                     val entities = rows.map { r ->
-                        val grades = r.extractedPitchGrades.mapNotNull { gStr ->
-                            SchoolGrade.entries.firstOrNull { it.display == gStr }
-                        }
-                        CfbRecruitEntity(
-                            programId = 0L,
-                            fullName = r.primaryLabel,
-                            position = r.positionOrTag,
-                            starRating = r.numericMetricA.coerceIn(1, 5),
-                            archetype = "5× TV Spatial OCR",
-                            stage = RecruitStage.TOP_5,
-                            weeklyHoursAllocated = r.numericMetricB.coerceIn(0, 65),
-                            pipelineTier = 3,
-                            dealbreakerName = "None",
-                            myDealbreakerGrade = grades.getOrElse(0) { SchoolGrade.A },
-                            requiredDealbreakerGrade = SchoolGrade.B,
-                            pitchName = if (grades.isNotEmpty()) "TV Grades (${grades.joinToString("/") { it.display }})" else "TV Extracted",
-                            motivatorGrade1 = grades.getOrElse(0) { SchoolGrade.A },
-                            motivatorGrade2 = grades.getOrElse(1) { SchoolGrade.B_PLUS },
-                            motivatorGrade3 = grades.getOrElse(2) { SchoolGrade.B },
-                            knownMotivatorCount = grades.size.coerceIn(2, 3),
-                            rivalSchoolName = r.matchedFbsRival.ifBlank { "Rival" },
-                            leadMarginPoints = 150,
-                            recommendedAction = RecruitActionRecommendation.HARD_SELL,
-                            flipRiskLevel = FlipRiskLevel.NONE
+                        com.sidelineiq.app.domain.ai.OnDeviceCoachingBrain.mapRowToCfbRecruitSchema(
+                            row = r,
+                            programId = 0L
                         )
                     }
                     dynastyRepo.upsertOcrRecruits(entities)
@@ -435,21 +414,10 @@ class TvOcrViewModel(
 
                 OcrScreenTarget.CAP_TABLE, OcrScreenTarget.DEPTH_CHART -> {
                     val contracts = rows.map { r ->
-                        val resolvedDev = MaddenDevTrait.entries.firstOrNull { it.name == r.normalizedDevTraitName }
-                            ?: EaSportsMenuSpatialParser.normalizeMaddenDevTrait(r.rawNotes, r.numericMetricA)
-                        MaddenPlayerContractEntity(
+                        com.sidelineiq.app.domain.ai.OnDeviceCoachingBrain.mapRowToMaddenContractSchema(
+                            row = r,
                             programId = 0L,
-                            fullName = r.primaryLabel,
-                            position = r.positionOrTag,
-                            depthOrder = if (target == OcrScreenTarget.DEPTH_CHART) r.numericMetricB.coerceIn(1, 4) else 1,
-                            age = 26,
-                            overallRating = r.numericMetricA.coerceIn(40, 99),
-                            devTrait = resolvedDev,
-                            contractYearsLeft = 2,
-                            baseSalaryMillions = r.numericMetricB.coerceAtLeast(1).toDouble(),
-                            proratedBonusMillions = 0.0,
-                            totalPenaltyDeadCapMillions = 0.0,
-                            plannedCapAction = CapActionType.KEEP
+                            isDepthChartMode = target == OcrScreenTarget.DEPTH_CHART
                         )
                     }
                     franchiseRepo.upsertOcrContracts(contracts)

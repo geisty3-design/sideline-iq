@@ -750,4 +750,114 @@ class SidelineIqEnginesTest {
         assertEquals("Florida", partialAfterChunk1[0].matchedFbsRival)
         assertEquals(listOf("A+", "A", "B+"), partialAfterChunk1[0].extractedPitchGrades)
     }
+
+    @Test
+    fun wave010_tensorG5CoachingBrainSemanticSearchMemoryUnloadAndBenchmark() {
+        val brain = com.sidelineiq.app.domain.ai.OnDeviceCoachingBrain
+
+        // [W010.1] & [W010.2] 100% offline structured table parsing -> typed CfbRecruitEntity & MaddenPlayerContractEntity
+        val rawRecruitTvText = """
+            Jeremiah Smith WR 5 65 Ohio State A+ A A- VERBAL
+            Caleb Downs FS 5 50 Alabama A+ A+ B+
+        """.trimIndent()
+        val parsedRecruitRows = brain.parseOfflineStructuredTable(
+            rawText = rawRecruitTvText,
+            target = com.sidelineiq.app.core.model.OcrScreenTarget.RECRUIT_BOARD
+        )
+        assertEquals(2, parsedRecruitRows.size)
+        val recruitEntity = brain.mapRowToCfbRecruitSchema(parsedRecruitRows[0], programId = 7L)
+        assertEquals("WR", recruitEntity.position)
+        assertEquals(5, recruitEntity.starRating)
+        assertEquals("Ohio State", recruitEntity.rivalSchoolName)
+        assertEquals(com.sidelineiq.app.core.model.FlipRiskLevel.HIGH_FLIP_ALERT, recruitEntity.flipRiskLevel)
+
+        val rawMaddenTvText = "Micah Parsons EDGE 97 29 SSXF AGE 27"
+        val parsedContractRows = brain.parseOfflineStructuredTable(
+            rawText = rawMaddenTvText,
+            target = com.sidelineiq.app.core.model.OcrScreenTarget.CAP_TABLE
+        )
+        assertEquals(1, parsedContractRows.size)
+        val contractEntity = brain.mapRowToMaddenContractSchema(parsedContractRows[0], programId = 9L)
+        assertEquals("EDGE", contractEntity.position)
+        assertEquals(97, contractEntity.overallRating)
+        assertEquals(com.sidelineiq.app.core.model.MaddenDevTrait.X_FACTOR, contractEntity.devTrait)
+        assertEquals(27, contractEntity.age)
+
+        // [W010.3] On-device 64-D semantic vector embeddings matching "beater for cover 3 mable"
+        val notes = listOf(
+            com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity(
+                id = 1L,
+                programId = 1L,
+                targetShell = com.sidelineiq.app.core.model.CoverageShell.COVER_0_BLITZ,
+                preferredFieldZone = com.sidelineiq.app.core.model.FieldZone.LOW_RED_ZONE,
+                formationName = "Gun Empty",
+                playName = "Quick Slant Zig",
+                primaryReadAndHotRoute = "Hot slant beats Cover 0 man blitz",
+                historicalWinRatePct = 80
+            ),
+            com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity(
+                id = 2L,
+                programId = 1L,
+                targetShell = com.sidelineiq.app.core.model.CoverageShell.COVER_3_SKY,
+                preferredFieldZone = com.sidelineiq.app.core.model.FieldZone.OPEN_FIELD,
+                formationName = "Gun Trips TE",
+                playName = "Flood Sail Mable Beater",
+                primaryReadAndHotRoute = "High-low sideline corner + flat vs Cover 3 Mable",
+                historicalWinRatePct = 76
+            )
+        )
+        val ranked = brain.rankPlaybookCounters("beater for cover 3 mable", notes)
+        assertEquals(2L, ranked.first().note.id)
+        assertTrue(ranked.first().similarityScore > ranked.last().similarityScore)
+        assertTrue(brain.cachedVectorCount() >= 2)
+
+        // [W010.4] Android 18 TRIM_MEMORY_UI_HIDDEN (20) unloads cached NPU/vector embeddings immediately
+        val evicted = brain.onAndroid18TrimMemory(20)
+        assertTrue(evicted >= 2)
+        assertEquals(0, brain.cachedVectorCount())
+
+        // [W010.5] Local confidence calibration penalizes out-of-range / placeholder rows
+        val noisyRow = com.sidelineiq.app.data.ocr.OcrExtractedFieldRow(
+            primaryLabel = "TV",
+            positionOrTag = "???",
+            numericMetricA = 9,
+            numericMetricB = 140,
+            rawNotes = "",
+            confidence = 0.85f
+        )
+        val calibratedNoisy = brain.calibrateFieldConfidence(noisyRow, com.sidelineiq.app.core.model.OcrScreenTarget.RECRUIT_BOARD)
+        assertTrue(calibratedNoisy.calibratedConfidence < 0.78f)
+
+        // [W010.6] Zero-latency tactical explanation synthesis ("Why Go For It beats 54-yd R-Hash FG here")
+        val rec = GameDayCoachingEngines.evaluateFourthDown(
+            gameTitle = GameTitle.CFB_27,
+            yardsToGain = 3,
+            yardLineFromOwnGoal = 63, // OPP 37 -> 54-yd FG!
+            hashMark = HashMark.RIGHT,
+            scoreDiff = -3,
+            quarter = 4,
+            clockSecondsRemaining = 210,
+            kickerKpw = 88,
+            windMph = -12
+        )
+        val explanation = brain.synthesizeTacticalExplanation(
+            gameTitle = GameTitle.CFB_27,
+            down = 4,
+            yardsToGain = 3,
+            yardLineFromOwnGoal = 63,
+            hashMark = HashMark.RIGHT,
+            windMph = -12,
+            rec = rec
+        )
+        assertTrue(explanation.contains("54-yd") || explanation.contains("R-Hash"))
+
+        // [W010.7] End-to-end benchmark < 450 ms P95 and < 16 MB transient heap
+        val bench = brain.benchmarkEndToEndOfflineParse(
+            rawText = rawRecruitTvText,
+            target = com.sidelineiq.app.core.model.OcrScreenTarget.RECRUIT_BOARD
+        )
+        assertTrue("Expected < 450 ms, got ${bench.elapsedMs} ms", bench.withinLatencyBudget)
+        assertTrue("Expected < 16 MB transient heap, got ${bench.peakTransientBytes} bytes", bench.withinMemoryBudget)
+        assertTrue(bench.certifiedForPixel10ProXl)
+    }
 }

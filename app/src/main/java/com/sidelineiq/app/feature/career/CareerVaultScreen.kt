@@ -46,6 +46,11 @@ import androidx.compose.ui.unit.dp
 import com.sidelineiq.app.core.designsystem.AlertCrimson
 import com.sidelineiq.app.core.designsystem.BigThumbButton
 import com.sidelineiq.app.core.designsystem.CfbEmerald
+import com.sidelineiq.app.core.designsystem.DdBentoMetric
+import com.sidelineiq.app.core.designsystem.DdComparablePlayer
+import com.sidelineiq.app.core.designsystem.DynastyDashboardBentoStatRow
+import com.sidelineiq.app.core.designsystem.DynastyDashboardTeamHeaderCard
+import com.sidelineiq.app.core.designsystem.DynastyDashboardThreePlayerCompareCard
 import com.sidelineiq.app.core.designsystem.HudMutedText
 import com.sidelineiq.app.core.designsystem.HudReadoutCard
 import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
@@ -71,60 +76,41 @@ import kotlinx.coroutines.launch
 @Composable
 fun ColumnScope.CareerVaultTopReadOnlyHud(state: CareerVaultUiState) {
     val sum = state.summary
-    val recordString = buildString {
+    val recordCompact = buildString {
         append("${sum.allTimeWins}-${sum.allTimeLosses}")
         if (sum.allTimeTies > 0) append("-${sum.allTimeTies}")
-        append(" (${sum.careerWinPct}%)")
     }
+    val grid = state.activeGrid
+    val netDiff = sum.totalPointsFor - sum.totalPointsAgainst
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SidelineTradingCardAvatar(
-            imagePath = state.campaigns.firstOrNull { it.coverImagePath.isNotBlank() }?.coverImagePath.orEmpty(),
-            monogramText = "${sum.totalChampionships}🏆",
-            accentColor = TacticalAmber,
-            size = 44.dp
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "CAREER VAULT • ${sum.totalCampaigns} SAVES (${sum.activeCampaignsCount} ACTIVE) • ${sum.totalChampionships} TITLES",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = "Visual Career Gallery & Spreadsheets",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        VisualGaugeRing(
-            valueText = "${sum.careerWinPct}%",
-            caption = "Win %",
-            progressFraction = (sum.careerWinPct / 100.0).toFloat(),
-            ringColor = CfbEmerald,
-            size = 46.dp
-        )
-    }
-
-    HudReadoutCard(
-        title = "ALL-TIME COACHING & GAMING RECORD (${sum.totalSeasonsLogged} SEASONS)",
-        badgeText = if (sum.totalChampionships > 0) "${sum.totalChampionships}× CHAMP" else null,
-        primaryValue = recordString,
-        secondaryLine = "Points For: ${sum.totalPointsFor} • Points Against: ${sum.totalPointsAgainst} • Net Diff: ${if (sum.totalPointsFor - sum.totalPointsAgainst >= 0) "+${sum.totalPointsFor - sum.totalPointsAgainst}" else "${sum.totalPointsFor - sum.totalPointsAgainst}"}",
+    DynastyDashboardTeamHeaderCard(
+        crestImagePath = state.campaigns.firstOrNull { it.coverImagePath.isNotBlank() }?.coverImagePath.orEmpty(),
+        crestMonogram = "${sum.totalChampionships}🏆",
+        leagueBadge = "DYNASTY DASHBOARD VAULT • ${sum.totalCampaigns} SAVES • ${sum.totalSeasonsLogged} SEASONS",
+        teamHeadline = "Record $recordCompact (${sum.careerWinPct}%) • ${sum.totalChampionships} Titles",
+        ovrLabel = "${sum.careerWinPct}%",
+        offLabel = "${sum.totalPointsFor}PF",
+        defLabel = "${sum.totalPointsAgainst}PA",
+        capOrNilPill = "${grid.rows.size} ROWS",
+        gaugeValueText = "${sum.careerWinPct}%",
+        gaugeCaption = "Win %",
+        gaugeProgress = (sum.careerWinPct / 100.0).toFloat(),
         accentColor = CfbEmerald
     )
 
-    val grid = state.activeGrid
+    DynastyDashboardBentoStatRow(
+        metrics = listOf(
+            DdBentoMetric("ACTIVE", "${sum.activeCampaignsCount}", CfbEmerald),
+            DdBentoMetric("TITLES", "${sum.totalChampionships}", TacticalAmber),
+            DdBentoMetric("NET PTS", if (netDiff >= 0) "+$netDiff" else "$netDiff", MaddenElectricBlue),
+            DdBentoMetric("STATS", "${sum.totalStatLinesLogged}", CfbEmerald)
+        )
+    )
+
     HudReadoutCard(
-        title = "SHEET: ${grid.sheetTitle.uppercase()} • ${sum.totalStatLinesLogged} STAT LINES",
+        title = "SHEET: ${grid.sheetTitle.uppercase()} (${grid.rows.size}×${grid.headers.size})",
         badgeText = "CSV / SHEETS",
-        primaryValue = "${grid.rows.size} ROWS × ${grid.headers.size} COLS",
+        primaryValue = "${sum.totalStatLinesLogged} STAT LINES",
         secondaryLine = sum.topStatLeaderHeadline,
         accentColor = MaddenElectricBlue
     )
@@ -496,6 +482,33 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                         }
                     }
                 }
+
+                // Dynasty Dashboard Signature Feature: Compare up to 3 Player Stat Trading Cards Side-by-Side
+                DynastyDashboardThreePlayerCompareCard(
+                    sectionTitle = "Compare Stat Cards (Yds / TDs / Impact)",
+                    players = state.filteredStats.map { st ->
+                        val totalYds = st.passYards + st.rushYards + st.receivingYards
+                        val totalTds = st.passTouchdowns + st.rushTouchdowns + st.receivingTouchdowns
+                        val defPlay = st.totalTackles + (st.sacksTenths / 10.0) + (st.defensiveInterceptions * 5.0)
+                        DdComparablePlayer(
+                            idKey = "stat_${st.id}",
+                            fullName = st.playerName,
+                            positionTag = st.position,
+                            avatarPath = st.photoPath,
+                            badgeMonogram = st.position.take(3),
+                            metric1Label = if (totalYds > 0) "Tot Yds" else "Tackles",
+                            metric1Numeric = if (totalYds > 0) totalYds.toDouble() else st.totalTackles.toDouble(),
+                            metric1Display = if (totalYds > 0) "$totalYds yds" else "${st.totalTackles} tkl",
+                            metric2Label = if (totalTds > 0 || totalYds > 0) "Tot TDs" else "Sacks",
+                            metric2Numeric = if (totalTds > 0 || totalYds > 0) totalTds.toDouble() else st.sacksTenths / 10.0,
+                            metric2Display = if (totalTds > 0 || totalYds > 0) "$totalTds TD" else "${st.sacksTenths / 10.0} sk",
+                            metric3Label = "Games",
+                            metric3Numeric = if (defPlay > 0 && totalYds == 0) defPlay else st.gamesPlayed.toDouble(),
+                            metric3Display = "${st.gamesPlayed} GP"
+                        )
+                    },
+                    accentColor = MaddenElectricBlue
+                )
 
                 if (state.filteredStats.isEmpty()) {
                     Surface(

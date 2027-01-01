@@ -275,7 +275,7 @@ class TvScreenStructuredExtractor(
                 EaSportsMenuSpatialParser.normalizeMaddenDevTrait(combinedNotes, boundedA).name
             } else ""
 
-            return raw.copy(
+            val enriched = raw.copy(
                 primaryLabel = cleanLabel,
                 positionOrTag = normPos,
                 numericMetricA = boundedA,
@@ -285,6 +285,9 @@ class TvScreenStructuredExtractor(
                 normalizedDevTraitName = raw.normalizedDevTraitName.ifBlank { devTrait },
                 extractedPitchGrades = raw.extractedPitchGrades.ifEmpty { grades }
             )
+            // [W010.5] Local field-by-field confidence calibration before surfacing in the 1-thumb override sheet
+            val calibrated = com.sidelineiq.app.domain.ai.OnDeviceCoachingBrain.calibrateFieldConfidence(enriched, target)
+            return enriched.copy(confidence = calibrated.calibratedConfidence)
         }
 
         /**

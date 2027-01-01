@@ -37,8 +37,14 @@ import androidx.compose.ui.unit.dp
 import com.sidelineiq.app.core.designsystem.AlertCrimson
 import com.sidelineiq.app.core.designsystem.BigThumbButton
 import com.sidelineiq.app.core.designsystem.CfbEmerald
+import com.sidelineiq.app.core.designsystem.DdBentoMetric
+import com.sidelineiq.app.core.designsystem.DdComparablePlayer
+import com.sidelineiq.app.core.designsystem.DynastyDashboardBentoStatRow
+import com.sidelineiq.app.core.designsystem.DynastyDashboardTeamHeaderCard
+import com.sidelineiq.app.core.designsystem.DynastyDashboardThreePlayerCompareCard
 import com.sidelineiq.app.core.designsystem.HudMutedText
 import com.sidelineiq.app.core.designsystem.HudReadoutCard
+import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
 import com.sidelineiq.app.core.designsystem.OledTrueBlack
 import com.sidelineiq.app.core.designsystem.SidelineCard
 import com.sidelineiq.app.core.designsystem.SidelineCardBorder
@@ -65,74 +71,59 @@ fun ColumnScope.CfbDynastyTopReadOnlyHud(state: CfbDynastyUiState) {
         summary.allocatedPoints.toFloat() / b.totalDynastyPoints.toFloat()
     } else 0.05f
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SidelineTradingCardAvatar(
-            imagePath = "",
-            monogramText = "CFB",
-            accentColor = CfbEmerald,
-            size = 44.dp
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "CFB 27 DYNASTY HUB ${b?.let { "• ${it.seasonYear}" } ?: "• CLEAN SLATE"} • ${state.totalWeeklyHoursUsed} HRS",
-                style = MaterialTheme.typography.labelSmall,
-                color = CfbEmerald
-            )
-            Text(
-                text = if (b != null && summary != null) {
-                    "DYNASTY PTS: ${summary.allocatedPoints} / ${b.totalDynastyPoints} (${summary.remainingPoints} LEFT)"
-                } else {
-                    "DYNASTY BUDGET NOT SET YET"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        VisualGaugeRing(
-            valueText = if (b != null && summary != null && b.totalDynastyPoints > 0) "${(allocFraction * 100).toInt()}%" else "0%",
-            caption = "Used",
-            progressFraction = allocFraction,
-            ringColor = CfbEmerald,
-            size = 46.dp
-        )
-    }
+    val avgStars = if (state.recruits.isNotEmpty()) {
+        String.format(java.util.Locale.US, "%.1f★", state.recruits.map { it.starRating }.average())
+    } else "--"
+    val commitsCount = state.recruits.count { it.stage == RecruitStage.VERBAL_COMMIT || it.stage == RecruitStage.HARD_COMMIT }
+    val totalNilK = state.nilValuations.sumOf { it.offeredNilThousands }
 
-    val nilAccent = if (state.floorInflationAlertsCount > 0) AlertCrimson else CfbEmerald
-    HudReadoutCard(
-        title = if (summary != null) {
-            "NIL GUARDRAIL (${state.nilValuations.size}) • STAFF ${summary.staffSharePct}% | FAC ${summary.facilitiesAndEquipSharePct}% | NIL ${summary.nilTotalSharePct}%"
+    DynastyDashboardTeamHeaderCard(
+        crestImagePath = "",
+        crestMonogram = "CFB",
+        leagueBadge = "CFB 27 DYNASTY DASHBOARD ${b?.let { "• ${it.seasonYear}" } ?: "• CLEAN SLATE"}",
+        teamHeadline = if (b != null && summary != null) {
+            "Pts ${summary.allocatedPoints}/${b.totalDynastyPoints} (${summary.remainingPoints} Left)"
         } else {
-            "SMART NIL FLOOR GUARDRAIL (${state.nilValuations.size} PLAYERS)"
+            "Dynasty Program Office"
         },
-        primaryValue = when {
-            state.floorInflationAlertsCount > 0 -> "${state.floorInflationAlertsCount} FLOOR ALERT(S)"
-            state.nilValuations.isEmpty() -> "ADD PLAYERS"
-            else -> "NIL FLOORS SAFE"
-        },
-        secondaryLine = summary?.healthAdvisory
-            ?: "Tap '+ Set Up Dynasty Budget' or '+ Add NIL Player' below to enter your own Dynasty numbers.",
-        accentColor = nilAccent
+        ovrLabel = avgStars,
+        offLabel = summary?.let { "${it.staffSharePct}%STF" } ?: "--",
+        defLabel = summary?.let { "${it.facilitiesAndEquipSharePct}%FAC" } ?: "--",
+        capOrNilPill = if (totalNilK > 0) "\$${totalNilK}K NIL" else "${state.totalWeeklyHoursUsed} HRS",
+        gaugeValueText = if (b != null && summary != null && b.totalDynastyPoints > 0) "${(allocFraction * 100).toInt()}%" else "0%",
+        gaugeCaption = "Pts",
+        gaugeProgress = allocFraction,
+        accentColor = CfbEmerald
+    )
+
+    DynastyDashboardBentoStatRow(
+        metrics = listOf(
+            DdBentoMetric("RECRUITS", "${state.recruits.size}", CfbEmerald),
+            DdBentoMetric("COMMITS", "$commitsCount", MaddenElectricBlue),
+            DdBentoMetric("WK HOURS", "${state.totalWeeklyHoursUsed}", TacticalAmber),
+            DdBentoMetric(
+                "ALERTS",
+                "${state.floorInflationAlertsCount + state.highFlipRiskRecruits.size}",
+                if (state.floorInflationAlertsCount + state.highFlipRiskRecruits.size > 0) AlertCrimson else CfbEmerald
+            )
+        )
     )
 
     val topFlip = state.highFlipRiskRecruits.firstOrNull()
     HudReadoutCard(
-        title = "5-STAGE RECRUITING BOARD (${state.recruits.size} SHOWN)",
+        title = "NIL FLOOR & FLIP-RISK MONITOR",
         primaryValue = when {
             topFlip != null -> "${state.highFlipRiskRecruits.size} FLIP RISK!"
-            state.recruits.isEmpty() -> "BOARD EMPTY"
-            else -> "COMMITS STABLE"
+            state.floorInflationAlertsCount > 0 -> "${state.floorInflationAlertsCount} NIL ALERT!"
+            state.recruits.isEmpty() && state.nilValuations.isEmpty() -> "CLEAN SLATE"
+            else -> "BOARD HEALTHY"
         },
         secondaryLine = when {
             topFlip != null -> "${topFlip.starRating}★ ${topFlip.position} ${topFlip.fullName}: +${topFlip.leadMarginPoints} pts vs ${topFlip.rivalSchoolName}"
-            state.recruits.isEmpty() -> "Tap '+ Add Recruit' below or use 5× TV OCR to capture your CFB 27 Recruiting Board."
-            else -> "Tracking ${state.recruits.size} custom recruits across Open → Hard Commit."
+            summary != null -> summary.healthAdvisory
+            else -> "Add your own Budget, NIL deals, or Recruits below—or snap your TV board with 5× OCR."
         },
-        accentColor = if (topFlip != null) TacticalAmber else CfbEmerald
+        accentColor = if (topFlip != null || state.floorInflationAlertsCount > 0) AlertCrimson else CfbEmerald
     )
 }
 
@@ -370,6 +361,29 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                         )
                     }
                 }
+
+                // Dynasty Dashboard Signature Feature: Compare up to 3 Recruits Side-by-Side
+                DynastyDashboardThreePlayerCompareCard(
+                    sectionTitle = "Compare Recruits (Stars / Pipe / Lead)",
+                    players = state.recruits.map { rec ->
+                        DdComparablePlayer(
+                            idKey = "rec_${rec.id}",
+                            fullName = rec.fullName,
+                            positionTag = rec.position,
+                            badgeMonogram = "${rec.starRating}★",
+                            metric1Label = "Stars",
+                            metric1Numeric = rec.starRating.toDouble(),
+                            metric1Display = "${rec.starRating}★",
+                            metric2Label = "Pipe",
+                            metric2Numeric = rec.pipelineTier.toDouble(),
+                            metric2Display = "Tier ${rec.pipelineTier}",
+                            metric3Label = "Lead",
+                            metric3Numeric = rec.leadMarginPoints.toDouble(),
+                            metric3Display = "+${rec.leadMarginPoints}"
+                        )
+                    },
+                    accentColor = CfbEmerald
+                )
 
                 state.recruits.forEach { rec ->
                     val eval = DynastyAndRecruitingEngines.evaluateRecruitFunnel(

@@ -36,6 +36,11 @@ import androidx.compose.ui.unit.dp
 import com.sidelineiq.app.core.designsystem.AlertCrimson
 import com.sidelineiq.app.core.designsystem.BigThumbButton
 import com.sidelineiq.app.core.designsystem.CfbEmerald
+import com.sidelineiq.app.core.designsystem.DdBentoMetric
+import com.sidelineiq.app.core.designsystem.DdComparablePlayer
+import com.sidelineiq.app.core.designsystem.DynastyDashboardBentoStatRow
+import com.sidelineiq.app.core.designsystem.DynastyDashboardTeamHeaderCard
+import com.sidelineiq.app.core.designsystem.DynastyDashboardThreePlayerCompareCard
 import com.sidelineiq.app.core.designsystem.HudMutedText
 import com.sidelineiq.app.core.designsystem.HudReadoutCard
 import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
@@ -54,64 +59,54 @@ import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.domain.madden27.MaddenCapAndDraftEngines
 
+private val OFF_POSITIONS = setOf("QB", "RB", "HB", "FB", "WR", "TE", "LT", "LG", "C", "RG", "RT", "OT", "OG", "OL")
+private val DEF_POSITIONS = setOf("LE", "RE", "DT", "EDGE", "DE", "DL", "LOLB", "MLB", "ROLB", "LB", "CB", "FS", "SS", "S", "DB")
+
 @Composable
 fun ColumnScope.MaddenFranchiseTopReadOnlyHud(state: MaddenFranchiseUiState) {
     val capRingFrac = ((state.effectiveCapSpaceMillions.toFloat() / 60f)).coerceIn(0.05f, 1.0f)
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        SidelineTradingCardAvatar(
-            imagePath = "",
-            monogramText = "NFL",
-            accentColor = MaddenElectricBlue,
-            size = 44.dp
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "MADDEN 27 FRONT OFFICE (${state.contracts.size} CONTRACTS) • ${if (state.projectedCapSavingsMillions >= 0) "+" else ""}\$${state.projectedCapSavingsMillions}M",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaddenElectricBlue
-            )
-            Text(
-                text = "EFFECTIVE CAP: \$${state.effectiveCapSpaceMillions}M (BASE \$${state.baseCapSpaceMillions}M)",
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        VisualGaugeRing(
-            valueText = "\$${state.effectiveCapSpaceMillions.toInt()}M",
-            caption = "Cap",
-            progressFraction = capRingFrac,
-            ringColor = if (state.effectiveCapSpaceMillions >= 0) CfbEmerald else AlertCrimson,
-            size = 46.dp
-        )
-    }
+    val rosterOvr = if (state.contracts.isNotEmpty()) "${state.contracts.map { it.overallRating }.average().toInt()}" else "--"
+    val offContracts = state.contracts.filter { it.position.uppercase() in OFF_POSITIONS }
+    val defContracts = state.contracts.filter { it.position.uppercase() in DEF_POSITIONS }
+    val offOvr = if (offContracts.isNotEmpty()) "${offContracts.map { it.overallRating }.average().toInt()}" else "--"
+    val defOvr = if (defContracts.isNotEmpty()) "${defContracts.map { it.overallRating }.average().toInt()}" else "--"
+    val tradeBlockCount = state.contracts.count { it.plannedCapAction == CapActionType.TRADE }
 
-    HudReadoutCard(
-        title = "AGE / DEV-TRAIT REGRESSION & CAP PLANNER",
-        primaryValue = when {
-            state.regressionCliffCount > 0 -> "${state.regressionCliffCount} CLIFF WATCH"
-            state.contracts.isEmpty() -> "ADD ROSTER"
-            else -> "ROSTER PRIME"
-        },
-        secondaryLine = state.lastActionBanner
-            ?: if (state.contracts.isEmpty()) {
-                "Tap 'Set Base Cap Space' or '+ Add Player Contract' below to enter your own Madden 27 cap table."
-            } else {
-                "Tap Restructure, Extend, Trade, or Cut on any contract below to preview live cap savings."
-            },
-        accentColor = if (state.regressionCliffCount > 0) TacticalAmber else MaddenElectricBlue
+    DynastyDashboardTeamHeaderCard(
+        crestImagePath = "",
+        crestMonogram = "NFL",
+        leagueBadge = "MADDEN 27 DYNASTY DASHBOARD • ${state.contracts.size} CONTRACTS",
+        teamHeadline = "Effective Cap: \$${state.effectiveCapSpaceMillions}M (Base \$${state.baseCapSpaceMillions}M)",
+        ovrLabel = rosterOvr,
+        offLabel = offOvr,
+        defLabel = defOvr,
+        capOrNilPill = "\$${state.effectiveCapSpaceMillions}M",
+        gaugeValueText = "\$${state.effectiveCapSpaceMillions.toInt()}M",
+        gaugeCaption = "Cap",
+        gaugeProgress = capRingFrac,
+        accentColor = if (state.effectiveCapSpaceMillions >= 0) MaddenElectricBlue else AlertCrimson
+    )
+
+    DynastyDashboardBentoStatRow(
+        metrics = listOf(
+            DdBentoMetric("SAVINGS", "${if (state.projectedCapSavingsMillions >= 0) "+" else ""}\$${state.projectedCapSavingsMillions}M", CfbEmerald),
+            DdBentoMetric("TRADE BLK", "$tradeBlockCount", TacticalAmber),
+            DdBentoMetric("AGE CLIFF", "${state.regressionCliffCount}", if (state.regressionCliffCount > 0) AlertCrimson else MaddenElectricBlue),
+            DdBentoMetric("CFB LINKS", "${state.linkedCfbStorylinesCount}", CfbEmerald)
+        )
     )
 
     HudReadoutCard(
         title = "DRAFT BOARD (${state.draftProspects.size}) & EA WEBHOOK",
-        primaryValue = "${state.linkedCfbStorylinesCount} CFB LINK(S)",
-        secondaryLine = state.webhookCursor?.syncStatusMessage
-            ?: "Add prospects manually, import tagged CFB 27 graduates, or connect your Madden Webhook URL.",
-        accentColor = CfbEmerald
+        primaryValue = when {
+            state.regressionCliffCount > 0 -> "${state.regressionCliffCount} CLIFF WATCH"
+            state.contracts.isEmpty() -> "CLEAN SLATE"
+            else -> "ROSTER PRIME"
+        },
+        secondaryLine = state.lastActionBanner
+            ?: state.webhookCursor?.syncStatusMessage
+            ?: "Enter your Base Cap, Contracts & Draft Board below—or sync via 5× TV OCR / EA Webhook.",
+        accentColor = if (state.regressionCliffCount > 0) TacticalAmber else MaddenElectricBlue
     )
 }
 
@@ -197,6 +192,31 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                         hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
                     )
                 }
+
+                // Dynasty Dashboard Signature Feature: Compare up to 3 Roster Contracts Side-by-Side
+                DynastyDashboardThreePlayerCompareCard(
+                    sectionTitle = "Compare Players (OVR / Cap Hit / Age)",
+                    players = state.contracts.map { c ->
+                        val capHit = ((c.baseSalaryMillions + c.proratedBonusMillions) * 10.0).toInt() / 10.0
+                        DdComparablePlayer(
+                            idKey = "nfl_${c.id}",
+                            fullName = c.fullName,
+                            positionTag = c.position,
+                            badgeMonogram = "${c.overallRating}",
+                            metric1Label = "OVR",
+                            metric1Numeric = c.overallRating.toDouble(),
+                            metric1Display = "${c.overallRating} OVR",
+                            metric2Label = "Cap Hit",
+                            metric2Numeric = capHit,
+                            metric2Display = "\$${capHit}M",
+                            metric3Label = "Prime Left",
+                            metric3Numeric = (c.devTrait.primeCeilingAge - c.age).toDouble(),
+                            metric3Display = "Age ${c.age}",
+                            higherMetric2IsBetter = false
+                        )
+                    },
+                    accentColor = MaddenElectricBlue
+                )
 
                 state.contracts.forEach { player ->
                     val sim = MaddenCapAndDraftEngines.simulateCapMove(player)

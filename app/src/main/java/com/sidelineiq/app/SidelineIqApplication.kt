@@ -104,6 +104,8 @@ class SidelineIqApplication : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         BitmapLifecycleGuard.onAndroid18TrimMemory(level = level, cacheDir = cacheDir)
+        // [W010.4] Coordinate Tensor G5 / on-device AI cache unload with Android 18 centralized AI/ML memory budget
+        com.sidelineiq.app.domain.ai.OnDeviceCoachingBrain.onAndroid18TrimMemory(level = level)
     }
 
     private fun configureAndroid18DebugStrictMode() {

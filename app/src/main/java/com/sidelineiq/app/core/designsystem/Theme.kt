@@ -14,11 +14,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.sidelineiq.app.core.model.GameTitle
 
-// Pixel 10 Pro XL LTPO OLED True-Black Palette
+// Pixel 10 Pro XL LTPO OLED True-Black + Dynasty Dashboard Dark-Slate Broadcast Palette
 val OledTrueBlack = Color(0xFF000000)
-val SidelineSurface = Color(0xFF0A0E0D)
-val SidelineCard = Color(0xFF121817)
-val SidelineCardBorder = Color(0xFF222E2B)
+val SidelineSurface = Color(0xFF070C16)
+val SidelineCard = Color(0xFF0E1626)
+val SidelineCardBorder = Color(0xFF1F2F4C)
 
 val CfbEmerald = Color(0xFF10B981)
 val CfbEmeraldContainer = Color(0xFF064E3B)
