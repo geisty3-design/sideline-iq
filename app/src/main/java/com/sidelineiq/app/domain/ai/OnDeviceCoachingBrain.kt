@@ -157,24 +157,27 @@ object OnDeviceCoachingBrain {
                     EaSportsMenuSpatialParser.extractCfbPitchGrades(line).map { it.display }
                 } else emptyList()
 
+                val ageStrippedLine = line.replace(Regex("\\b(?:AGE|YR)\\s*\\d{2}\\b", RegexOption.IGNORE_CASE), " ")
+                val capAndStatNumbers = numRegex.findAll(ageStrippedLine).mapNotNull { it.value.toDoubleOrNull()?.toInt() }.toList()
+
                 val namePart = tokens
                     .filter { tok ->
                         EaSportsMenuSpatialParser.normalizePositionToken(tok) == null &&
                             !tok.all { ch -> ch.isDigit() || ch == '$' || ch == '.' || ch == 'M' || ch == 'K' || ch == '★' } &&
-                            !Regex("^(SSXF|X-?FACTOR|S-?STAR|SUPERSTAR|STAR|NORMAL|[ABCDF][+-])$", RegexOption.IGNORE_CASE).matches(tok)
+                            !Regex("^(SSXF|X-?FACTOR|S-?STAR|SUPERSTAR|STAR|NORMAL|[ABCDF][+-]?|VERBAL|HARD|COMMIT|OPEN|AGE|YR)$", RegexOption.IGNORE_CASE).matches(tok)
                     }
                     .joinToString(" ")
                     .replace(Regex("[^A-Za-z .'-]"), " ")
                     .replace(Regex("\\s+"), " ")
                     .trim()
                     .let { raw ->
-                        if (fbsRival.isNotBlank() && raw.endsWith(fbsRival, ignoreCase = true) && raw.length > fbsRival.length + 3) {
-                            raw.dropLast(fbsRival.length).trim()
+                        if (fbsRival.isNotBlank() && raw.contains(fbsRival, ignoreCase = true) && raw.length > fbsRival.length + 3) {
+                            raw.replace(Regex("\\b${Regex.escape(fbsRival)}\\b", RegexOption.IGNORE_CASE), " ").replace(Regex("\\s+"), " ").trim()
                         } else raw
                     }
                     .ifBlank { "Offline Parsed Player" }
 
-                val intNums = numbers.map { it.toInt() }
+                val intNums = if (capAndStatNumbers.isNotEmpty()) capAndStatNumbers else numbers.map { it.toInt() }
                 val metricA = when (target) {
                     OcrScreenTarget.RECRUIT_BOARD -> intNums.firstOrNull { it in 1..5 } ?: intNums.firstOrNull()?.coerceIn(1, 5) ?: 4
                     OcrScreenTarget.CAP_TABLE, OcrScreenTarget.DEPTH_CHART -> intNums.firstOrNull { it in 50..99 } ?: intNums.firstOrNull()?.coerceIn(40, 99) ?: 82
@@ -202,7 +205,7 @@ object OnDeviceCoachingBrain {
                         if (fbsRival.isNotBlank()) append("Rival: $fbsRival • ")
                         if (grades.isNotEmpty()) append("Grades: ${grades.joinToString("/")} • ")
                         if (devName.isNotBlank()) append("Dev: $devName • ")
-                        append("G5 Offline")
+                        append("G5 Offline: ${line.take(80)}")
                     },
                     confidence = 0.88f,
                     matchedFbsRival = fbsRival,
