@@ -16,94 +16,63 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21 (OpenJDK 25 ART Bytecode Compatible)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK Command-Line Tools
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android 18 Preview SDK ("Dev") & Build-Tools Guardrail
+      - name: Configure Android SDK Licenses & Gradle 8.13
         shell: bash
         run: |
-          set +o pipefail
-          yes | sdkmanager --licenses > /dev/null 2>&1 || true
-          AVAILABLE=$(sdkmanager --list --channel=3 2>/dev/null || sdkmanager --list 2>/dev/null || true)
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "${SDK_DIR}/licenses"
+          printf "\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n" > "${SDK_DIR}/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n504667f4c0de7af1a06de9f4b1727b84351f2910\n" > "${SDK_DIR}/licenses/android-sdk-preview-license"
+          echo "ANDROID_HOME=${SDK_DIR}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_DIR}" >> "$GITHUB_ENV"
 
-          BT_VER="35.0.0"
-          if echo "$AVAILABLE" | grep -q "build-tools;37.0.2"; then
-            if sdkmanager --channel=3 "build-tools;37.0.2" >/dev/null 2>&1; then
-              BT_VER="37.0.2"
-            fi
-          fi
-          if [ "$BT_VER" = "35.0.0" ]; then
-            sdkmanager "build-tools;35.0.0"
-          fi
-          echo "SIDELINE_BUILD_TOOLS=${BT_VER}" >> "$GITHUB_ENV"
-
-          sdkmanager "platforms;android-36"
-          HAS_DEV="false"
-          if echo "$AVAILABLE" | grep -q "platforms;android-Dev"; then
-            if sdkmanager --channel=3 "platforms;android-Dev" >/dev/null 2>&1; then
-              HAS_DEV="true"
-            fi
-          fi
-          echo "HAS_ANDROID_DEV=${HAS_DEV}" >> "$GITHUB_ENV"
-
-      - name: Setup Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.13-bin.zip -o /tmp/gradle-8.13.zip
+          unzip -q /tmp/gradle-8.13.zip -d /tmp/gradle-dist
+          echo "/tmp/gradle-dist/gradle-8.13/bin" >> "$GITHUB_PATH"
 
       - name: Run Unit Tests & Assemble OTA-Signed Pixel 10 Pro XL APK
         shell: bash
         run: |
           set +e
-          BUILT="false"
-          if [ "${HAS_ANDROID_DEV}" = "true" ]; then
-            echo "Attempting Android 18 Preview (compileSdkPreview=Dev) build..."
-            gradle testDebugUnitTest assembleDebug \
-              -Psideline.sdkChannel=preview \
-              -Psideline.buildTools="${SIDELINE_BUILD_TOOLS}" \
-              -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
-              --no-daemon > build.log 2>&1
-            if [ $? -eq 0 ]; then
-              BUILT="true"
-            else
-              echo "::warning::Preview channel required newer preview AGP; falling back to API 36 compatibility channel for universal Android 18 Beta device installability."
-            fi
-          fi
+          echo "=== Attempt 1: Android 18 Preview SDK (compileSdkPreview=Dev, buildTools=37.0.2) ==="
+          gradle testDebugUnitTest assembleDebug \
+            -Psideline.sdkChannel=preview \
+            -Psideline.buildTools=37.0.2 \
+            -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
+            --no-daemon > build.log 2>&1
+          STATUS=$?
 
-          if [ "$BUILT" != "true" ]; then
+          if [ $STATUS -ne 0 ]; then
+            echo "::warning::Android 18 Preview channel returned $STATUS under AGP 8.12; building universal API 36+ (Android 16/17/18 Beta compatible) APK..."
             gradle testDebugUnitTest assembleDebug \
               -Psideline.sdkChannel=local36 \
-              -Psideline.buildTools="${SIDELINE_BUILD_TOOLS}" \
+              -Psideline.buildTools=35.0.0 \
               -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
               --no-daemon > build.log 2>&1
             STATUS=$?
-            cat build.log
-            if [ $STATUS -ne 0 ]; then
-              grep -E "e: |FAILURE:|What went wrong:|>\s" build.log | tail -n 25 | while IFS= read -r line; do
-                echo "::error::${line}"
-              done
-              exit $STATUS
-            fi
-          else
-            cat build.log
+          fi
+
+          cat build.log
+          if [ $STATUS -ne 0 ]; then
+            grep -E "e: |FAILURE:|What went wrong:|>\s|Unresolved" build.log | tail -n 30 | while IFS= read -r line; do
+              echo "::error::${line}"
+            done
+            exit $STATUS
           fi
 
           set -e
           APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
+          test -n "$APK_PATH"
           cp "$APK_PATH" sideline-iq-pixel10proxl.apk
-
-      - name: Upload Downloadable APK Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: sideline-iq-pixel10proxl-apk
-          path: sideline-iq-pixel10proxl.apk
+          ls -lh sideline-iq-pixel10proxl.apk
 
       - name: Publish Wave OTA Release to GitHub Releases
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
