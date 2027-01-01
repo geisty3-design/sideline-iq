@@ -106,7 +106,7 @@ fun ColumnScope.CareerVaultTopReadOnlyHud(state: CareerVaultUiState) {
         VisualGaugeRing(
             valueText = "${sum.careerWinPct}%",
             caption = "Win %",
-            progressFraction = sum.careerWinPct / 100f,
+            progressFraction = (sum.careerWinPct / 100.0).toFloat(),
             ringColor = CfbEmerald,
             size = 46.dp
         )
