@@ -1,5 +1,8 @@
 package com.sidelineiq.app.feature.gameday
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -7,9 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
@@ -25,34 +30,43 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sidelineiq.app.core.designsystem.AlertCrimson
 import com.sidelineiq.app.core.designsystem.BigThumbButton
 import com.sidelineiq.app.core.designsystem.CfbEmerald
+import com.sidelineiq.app.core.designsystem.CoverageShellDiagramCanvas
 import com.sidelineiq.app.core.designsystem.HudMutedText
 import com.sidelineiq.app.core.designsystem.HudReadoutCard
 import com.sidelineiq.app.core.designsystem.OledTrueBlack
 import com.sidelineiq.app.core.designsystem.SidelineCard
 import com.sidelineiq.app.core.designsystem.SidelineCardBorder
+import com.sidelineiq.app.core.designsystem.SidelineFieldCanvas
 import com.sidelineiq.app.core.designsystem.SidelineHapticCue
 import com.sidelineiq.app.core.designsystem.SidelineTextField
 import com.sidelineiq.app.core.designsystem.TacticalAmber
+import com.sidelineiq.app.core.designsystem.VisualGaugeRing
+import com.sidelineiq.app.core.media.SidelineMediaStore
+import com.sidelineiq.app.core.media.SidelineTradingCardAvatar
 import com.sidelineiq.app.core.model.AcceleratedClockRunoff
 import com.sidelineiq.app.core.model.CoverageShell
 import com.sidelineiq.app.core.model.FieldZone
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.model.HashMark
 import com.sidelineiq.app.core.model.PlayOutcomeTag
 import com.sidelineiq.app.core.model.WindVectorAxis
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
 import com.sidelineiq.app.domain.gameday.FourthDownCall
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
 
@@ -62,22 +76,46 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
     val program = state.program
 
     if (session == null) {
-        Text(
-            text = "${state.activeGame.shortLabel} • CLEAN SLATE (NO PREMADE DATA)",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.primary
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            SidelineTradingCardAvatar(
+                imagePath = program?.teamLogoPath.orEmpty(),
+                monogramText = program?.teamName?.take(3) ?: state.activeGame.shortLabel.take(3),
+                accentColor = MaterialTheme.colorScheme.primary,
+                size = 44.dp
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${state.activeGame.shortLabel} • VISUAL SIDELINE TABLET (CLEAN SLATE)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = program?.teamName ?: "Set Up Your Program & Matchup",
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        // [W006.4] Live 100-yard OLED Turf Visualizer even on clean slate before kickoff
+        SidelineFieldCanvas(
+            gameTitle = state.activeGame,
+            yardLineFromOwnGoal = 25,
+            yardsToGain = 10,
+            hashMark = HashMark.MIDDLE,
+            maxFgRangeYards = 55,
+            windMph = state.stadiumWindMph,
+            windAxis = state.windAxis
         )
         HudReadoutCard(
-            title = "TEAM & LIVE MATCHUP NOT SET YET",
-            primaryValue = "READY FOR INPUT",
-            secondaryLine = "Tap '+ Set Up My Team & Start Game' in the thumb zone below to enter your own team, playbook, and opponent.",
+            title = "TEAM, LOGO & LIVE MATCHUP (${state.customCounters.size} COUNTERS SAVED)",
+            primaryValue = "READY FOR KICKOFF",
+            secondaryLine = "Tap '+ Set Up My Team & Start Game' below to pick a custom Team Crest photo, enter your team, or snap your TV with 5× OCR.",
             accentColor = TacticalAmber
-        )
-        HudReadoutCard(
-            title = "CUSTOM PLAYBOOK COUNTERS (${state.customCounters.size} SAVED)",
-            primaryValue = "YOUR PLAYBOOK",
-            secondaryLine = "Add your own formation & route counters in the 'Shell & Log' tab or snap your TV screen with 5× TV OCR.",
-            accentColor = MaterialTheme.colorScheme.primary
         )
         return
     }
@@ -97,11 +135,24 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
     val modeRuleBadge = if (state.isPostseasonRules) "POSTSEASON" else "REG"
     val possBadge = if (state.weHavePossession) "MY BALL" else "DEFENSE"
 
+    val fourth = state.fourthDownRec
+    val fourthAccent = when (fourth?.recommendedCall) {
+        FourthDownCall.GO_FOR_IT -> CfbEmerald
+        FourthDownCall.FIELD_GOAL -> TacticalAmber
+        else -> MaterialTheme.colorScheme.primary
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        SidelineTradingCardAvatar(
+            imagePath = program?.teamLogoPath.orEmpty(),
+            monogramText = (program?.teamName ?: "TM").take(3),
+            accentColor = MaterialTheme.colorScheme.primary,
+            size = 42.dp
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "${state.activeGame.shortLabel} ($modeRuleBadge) • WK ${program?.weekNumber ?: 1} • $qLabel $clockFormatted • $possBadge",
@@ -116,20 +167,32 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
+            Text(
+                text = "Timeouts: My ${session.myTimeouts} • Opp ${session.oppTimeouts}",
+                style = MaterialTheme.typography.labelSmall,
+                color = TacticalAmber
+            )
         }
-        Text(
-            text = "TOs ${session.myTimeouts}-${session.oppTimeouts}",
-            style = MaterialTheme.typography.labelLarge,
-            color = TacticalAmber
+        VisualGaugeRing(
+            valueText = "${fourth?.breakEvenConversionPct ?: 50}%",
+            caption = "Need >=",
+            progressFraction = (fourth?.breakEvenConversionPct ?: 50) / 100f,
+            ringColor = fourthAccent,
+            size = 46.dp
         )
     }
 
-    val fourth = state.fourthDownRec
-    val fourthAccent = when (fourth?.recommendedCall) {
-        FourthDownCall.GO_FOR_IT -> CfbEmerald
-        FourthDownCall.FIELD_GOAL -> TacticalAmber
-        else -> MaterialTheme.colorScheme.primary
-    }
+    // [W006.4] Live 100-Yard OLED Football Turf Visualizer tracking ball spot, hash, 1st-down laser, FG arc & wind!
+    SidelineFieldCanvas(
+        gameTitle = state.activeGame,
+        yardLineFromOwnGoal = session.yardLineFromOwnGoal,
+        yardsToGain = session.yardsToGain,
+        hashMark = session.currentHash,
+        maxFgRangeYards = fourth?.maxEffectiveFgRangeYards ?: 55,
+        windMph = state.stadiumWindMph,
+        windAxis = state.windAxis
+    )
+
     // [W002.6] Highlight break-even conversion threshold (Need >= X%) directly on the Top 40% HUD 4th-down readout card
     HudReadoutCard(
         title = "${session.currentDown}TH & ${session.yardsToGain} @ $spotText (${session.currentHash.label})",
@@ -176,7 +239,7 @@ fun ColumnScope.GameDayTopReadOnlyHud(state: GameDayUiState) {
 fun ColumnScope.GameDayBottomThumbDeck(
     state: GameDayUiState,
     onSelectTab: (GameDayThumbDeckTab) -> Unit,
-    onSaveProgramAndMatchup: (String, Int, Int, String, String, String, String, Int, Int, Int, Int, Int, Int, Int, String, Boolean) -> Unit,
+    onSaveProgramAndMatchup: (String, Int, Int, String, String, String, String, Int, Int, Int, Int, Int, Int, Int, String, Boolean, String?) -> Unit,
     onAddPlaybookCounter: (CoverageShell, FieldZone, String, String, String, Int) -> Unit,
     onDeletePlaybookCounter: (PlaybookCounterNoteEntity) -> Unit,
     onDeletePlayLog: (PlayCallLogEntity) -> Unit,
@@ -583,7 +646,7 @@ fun ColumnScope.GameDayBottomThumbDeck(
                                     onClick = { onSelectShell(shell) },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp),
+                                        .heightIn(min = 56.dp),
                                     shape = RoundedCornerShape(14.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(
                                         containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else SidelineCard,
@@ -592,14 +655,27 @@ fun ColumnScope.GameDayBottomThumbDeck(
                                     border = BorderStroke(
                                         width = if (isSelected) 1.5.dp else 1.dp,
                                         color = if (isSelected) MaterialTheme.colorScheme.primary else SidelineCardBorder
-                                    )
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                                 ) {
-                                    Text(
-                                        text = shell.shortLabel,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    // [W006.5] Miniature X's & O's Defensive Coverage Shell Diagram inside every tile!
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        CoverageShellDiagramCanvas(
+                                            shell = shell,
+                                            isSelected = isSelected
+                                        )
+                                        Text(
+                                            text = shell.shortLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -691,6 +767,8 @@ fun ColumnScope.GameDayBottomThumbDeck(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                CoverageShellDiagramCanvas(shell = note.targetShell, isSelected = true)
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "[${note.targetShell.shortLabel}] ${note.formationName} — ${note.playName}",
@@ -743,7 +821,7 @@ fun ColumnScope.GameDayBottomThumbDeck(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         BigThumbButton(
-                            text = "Edit Team / Game",
+                            text = "Edit Team / Crest",
                             onClick = {
                                 startFreshGameMode = false
                                 showSetupSheet = true
@@ -810,9 +888,9 @@ fun ColumnScope.GameDayBottomThumbDeck(
             existingSession = if (startFreshGameMode) null else state.session,
             startFreshSession = startFreshGameMode,
             onDismiss = { showSetupSheet = false },
-            onSave = { team, yr, wk, conf, offPb, defPb, opp, myPts, oppPts, qtr, min, sec, myTo, oppTo, note ->
+            onSave = { team, yr, wk, conf, offPb, defPb, opp, myPts, oppPts, qtr, min, sec, myTo, oppTo, note, logoPath ->
                 onSaveProgramAndMatchup(
-                    team, yr, wk, conf, offPb, defPb, opp, myPts, oppPts, qtr, min, sec, myTo, oppTo, note, startFreshGameMode
+                    team, yr, wk, conf, offPb, defPb, opp, myPts, oppPts, qtr, min, sec, myTo, oppTo, note, startFreshGameMode, logoPath
                 )
                 showSetupSheet = false
             }
@@ -841,10 +919,13 @@ private fun ProgramAndMatchupEditorSheet(
     existingSession: com.sidelineiq.app.data.local.entity.GameSessionEntity?,
     startFreshSession: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, Int, Int, String, String, String, String, Int, Int, Int, Int, Int, Int, Int, String) -> Unit
+    onSave: (String, Int, Int, String, String, String, String, Int, Int, Int, Int, Int, Int, Int, String, String?) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var teamName by remember { mutableStateOf(existingProgram?.teamName.orEmpty()) }
+    var teamLogoPath by remember { mutableStateOf(existingProgram?.teamLogoPath.orEmpty()) }
     var seasonYear by remember { mutableStateOf((existingProgram?.seasonYear ?: 2027).toString()) }
     var weekNum by remember { mutableStateOf((existingProgram?.weekNumber ?: 1).toString()) }
     var confOrDiv by remember { mutableStateOf(existingProgram?.conferenceOrDivision.orEmpty()) }
@@ -861,6 +942,18 @@ private fun ProgramAndMatchupEditorSheet(
     var oppTimeouts by remember { mutableStateOf((existingSession?.oppTimeouts ?: 3).toString()) }
     var wearNote by remember { mutableStateOf(existingSession?.wearAndTearSubAlert.orEmpty()) }
 
+    val logoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "team_logo")?.let {
+                    teamLogoPath = it
+                }
+            }
+        }
+    }
+
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = OledTrueBlack) {
         Column(
             modifier = Modifier
@@ -870,10 +963,35 @@ private fun ProgramAndMatchupEditorSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = if (startFreshSession) "SET UP ${activeGame.shortLabel} TEAM & NEW GAME" else "EDIT TEAM & ACTIVE GAME",
+                text = if (startFreshSession) "SET UP ${activeGame.shortLabel} TEAM & NEW GAME" else "EDIT TEAM, CREST & ACTIVE GAME",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.primary
             )
+            // [W006.6] Picture-Based Team Crest / Logo Picker Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SidelineTradingCardAvatar(
+                    imagePath = teamLogoPath,
+                    monogramText = teamName.ifBlank { activeGame.shortLabel }.take(3),
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    size = 56.dp
+                )
+                OutlinedButton(
+                    onClick = {
+                        logoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (teamLogoPath.isBlank()) "📷 Pick Team Crest / Logo Photo" else "📷 Change Team Crest Photo",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TacticalAmber
+                    )
+                }
+            }
             SidelineTextField(value = teamName, onValueChange = { teamName = it }, label = "Your Team Name")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 SidelineTextField(value = seasonYear, onValueChange = { seasonYear = it }, label = "Season Year", isNumeric = true, modifier = Modifier.weight(1f))
@@ -925,7 +1043,8 @@ private fun ProgramAndMatchupEditorSheet(
                         clockSec.toIntOrNull() ?: 0,
                         myTimeouts.toIntOrNull() ?: 3,
                         oppTimeouts.toIntOrNull() ?: 3,
-                        wearNote
+                        wearNote,
+                        teamLogoPath.ifBlank { null }
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),

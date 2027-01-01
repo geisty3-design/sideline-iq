@@ -1,6 +1,7 @@
 package com.sidelineiq.app.data.local.entity
 
 import androidx.compose.runtime.Immutable
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -28,6 +29,7 @@ data class GamingCampaignEntity(
     val statusLabel: String = "ACTIVE", // ACTIVE, ONLINE LEAGUE, BACKLOG, COMPLETED, HALL OF FAME
     val difficultyOrSliders: String = "",
     val careerNotesAndGoals: String = "",
+    @ColumnInfo(defaultValue = "") val coverImagePath: String = "",
     val createdAtEpochMs: Long = System.currentTimeMillis()
 )
 
@@ -116,7 +118,8 @@ data class PlayerStatLineEntity(
     val forcedFumbles: Int = 0,
     val fieldGoalsMade: Int = 0,
     val fieldGoalsAttempted: Int = 0,
-    val honorsOrNotes: String = ""
+    val honorsOrNotes: String = "",
+    @ColumnInfo(defaultValue = "") val photoPath: String = ""
 )
 
 /**

@@ -143,6 +143,7 @@ fun SidelineIqRootApp(
             gameDayRepo = container.gameDayRepository,
             dynastyRepo = container.dynastyRepository,
             franchiseRepo = container.franchiseRepository,
+            careerRepo = container.careerVaultRepository,
             syncAuditDao = container.database.syncAuditDao()
         )
     )
@@ -446,6 +447,8 @@ fun SidelineIqRootApp(
                             onSelectWorkbookTab = careerVm::selectWorkbookTab,
                             onSelectCustomSheetName = careerVm::selectCustomSheetName,
                             onSaveCampaign = careerVm::saveCampaign,
+                            onUpdateCampaignCoverPhoto = careerVm::updateCampaignCoverPhoto,
+                            onUpdatePlayerStatPhoto = careerVm::updatePlayerStatPhoto,
                             onActivateCampaignOnSideline = careerVm::activateCampaignOnSideline,
                             onDeleteCampaign = careerVm::deleteCampaign,
                             onSaveSeasonRecord = careerVm::saveSeasonRecord,

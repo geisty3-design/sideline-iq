@@ -28,7 +28,8 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
         weekNumber: Int,
         conferenceOrDivision: String,
         offensivePlaybook: String,
-        defensivePlaybook: String
+        defensivePlaybook: String,
+        teamLogoPath: String? = null
     ): Long {
         val existing = gameDayDao.getActiveProgramOnce(gameTitle)
         return gameDayDao.upsertProgram(
@@ -41,6 +42,7 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
                 conferenceOrDivision = conferenceOrDivision.trim(),
                 offensivePlaybook = offensivePlaybook.trim(),
                 defensivePlaybook = defensivePlaybook.trim(),
+                teamLogoPath = teamLogoPath ?: existing?.teamLogoPath.orEmpty(),
                 isActiveProfile = true
             )
         )

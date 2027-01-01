@@ -10,7 +10,6 @@ import androidx.lifecycle.viewModelScope
 import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 import com.sidelineiq.app.core.model.CapActionType
 import com.sidelineiq.app.core.model.FlipRiskLevel
-import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.model.MaddenDevTrait
 import com.sidelineiq.app.core.model.OcrScreenTarget
 import com.sidelineiq.app.core.model.RecruitActionRecommendation
@@ -21,9 +20,11 @@ import com.sidelineiq.app.data.local.dao.SyncAuditDao
 import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.OcrCaptureAuditEntity
+import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
 import com.sidelineiq.app.data.ocr.Android18PhotoPickerCompat
 import com.sidelineiq.app.data.ocr.OcrExtractedFieldRow
 import com.sidelineiq.app.data.ocr.TvScreenStructuredExtractor
+import com.sidelineiq.app.data.repository.CareerVaultRepository
 import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.DynastyRepository
 import com.sidelineiq.app.data.repository.GameDayRepository
@@ -37,15 +38,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 @Immutable
 data class TvOcrUiState(
     val selectedTarget: OcrScreenTarget = OcrScreenTarget.RECRUIT_BOARD,
-    val opticalZoomRatio: Float = 5.0f, // 1.0f, 2.0f, 5.0f (Pixel 10 Pro XL 48MP 5x Telephoto)
+    val opticalZoomRatio: Float = 5.0f, // 1.0f..6.5f (Pixel 10 Pro XL 48MP 5x Telephoto default)
     val isProcessing: Boolean = false,
     val android18InlineCameraTileSupported: Boolean = Android18PhotoPickerCompat.isAndroid18OrPreview(),
     val stagedRows: List<OcrExtractedFieldRow> = emptyList(),
-    val lastEngineBadge: String = "READY (ML KIT TENSOR G5 / GEMINI HELIUM)",
+    val lastEngineBadge: String = "READY (5× TELEPHOTO + DESKEW + ANTI-MOIRÉ)",
+    val glareWarningBanner: String? = null,
     val memoryHealth: BitmapLifecycleGuard.MemoryHealthSnapshot = BitmapLifecycleGuard.MemoryHealthSnapshot(),
     val statusBanner: String? = null
 )
@@ -56,6 +59,7 @@ class TvOcrViewModel(
     private val gameDayRepo: GameDayRepository,
     private val dynastyRepo: DynastyRepository,
     private val franchiseRepo: MaddenFranchiseRepository,
+    private val careerRepo: CareerVaultRepository,
     private val syncAuditDao: SyncAuditDao,
     private val extractor: TvScreenStructuredExtractor = TvScreenStructuredExtractor()
 ) : ViewModel() {
@@ -63,7 +67,8 @@ class TvOcrViewModel(
     private val targetFlow = MutableStateFlow(OcrScreenTarget.RECRUIT_BOARD)
     private val processingFlow = MutableStateFlow(false)
     private val stagedRowsFlow = MutableStateFlow<List<OcrExtractedFieldRow>>(emptyList())
-    private val engineBadgeFlow = MutableStateFlow("READY (5× TELEPHOTO + ANDROID 18 PICKER)")
+    private val engineBadgeFlow = MutableStateFlow("READY (5× PERISCOPE + DESKEW + ANTI-MOIRÉ)")
+    private val glareWarningFlow = MutableStateFlow<String?>(null)
     private val statusFlow = MutableStateFlow<String?>(null)
 
     val uiState: StateFlow<TvOcrUiState> = combine(
@@ -71,8 +76,8 @@ class TvOcrViewModel(
         prefsRepo.preferredTvZoomFlow,
         processingFlow,
         stagedRowsFlow,
-        combine(engineBadgeFlow, BitmapLifecycleGuard.health, statusFlow) { badge, mem, status ->
-            Triple(badge, mem, status)
+        combine(engineBadgeFlow, glareWarningFlow, BitmapLifecycleGuard.health, statusFlow) { badge, glare, mem, status ->
+            OcrMetaBundle(badge, glare, mem, status)
         }
     ) { target, zoom, busy, rows, meta ->
         TvOcrUiState(
@@ -80,9 +85,10 @@ class TvOcrViewModel(
             opticalZoomRatio = zoom,
             isProcessing = busy,
             stagedRows = rows,
-            lastEngineBadge = meta.first,
-            memoryHealth = meta.second,
-            statusBanner = meta.third
+            lastEngineBadge = meta.badge,
+            glareWarningBanner = meta.glareWarning,
+            memoryHealth = meta.mem,
+            statusBanner = meta.status
         )
     }
         .distinctUntilChanged()
@@ -92,13 +98,21 @@ class TvOcrViewModel(
             initialValue = TvOcrUiState()
         )
 
+    private data class OcrMetaBundle(
+        val badge: String,
+        val glareWarning: String?,
+        val mem: BitmapLifecycleGuard.MemoryHealthSnapshot,
+        val status: String?
+    )
+
     fun selectTarget(target: OcrScreenTarget) {
         targetFlow.value = target
     }
 
     fun setOpticalZoom(zoomRatio: Float) {
+        val clamped = ((zoomRatio.coerceIn(1.0f, 6.5f) * 10f).roundToInt()) / 10f
         viewModelScope.launch {
-            prefsRepo.setPreferredTvZoom(zoomRatio)
+            prefsRepo.setPreferredTvZoom(clamped)
         }
     }
 
@@ -113,6 +127,7 @@ class TvOcrViewModel(
                 extractor.extractFromImageProxy(imageProxy, target, apiKey)
             }.onSuccess { result ->
                 stagedRowsFlow.value = result.rows
+                glareWarningFlow.value = result.glareWarning
                 engineBadgeFlow.value = "${result.engineUsed} • Freed ${result.releasedBitmapBytes / 1024} KB"
                 recordMemoryAudit(target, zoom, result.engineUsed, result.rows.size, result.releasedBitmapBytes)
             }.onFailure { err ->
@@ -133,6 +148,7 @@ class TvOcrViewModel(
                 extractor.extractFromPhotoPickerUri(context, uri, target, apiKey)
             }.onSuccess { result ->
                 stagedRowsFlow.value = result.rows
+                glareWarningFlow.value = result.glareWarning
                 engineBadgeFlow.value = "${result.engineUsed} • Freed ${result.releasedBitmapBytes / 1024} KB"
                 recordMemoryAudit(target, zoom, result.engineUsed, result.rows.size, result.releasedBitmapBytes)
             }.onFailure { err ->
@@ -142,9 +158,6 @@ class TvOcrViewModel(
         }
     }
 
-    /**
-     * Fast 1-thumb override stepper in the review sheet before writing OCR rows into Room.
-     */
     fun stepStagedRowMetric(rowIndex: Int, adjustMetricA: Int, adjustMetricB: Int) {
         stagedRowsFlow.update { current ->
             current.mapIndexed { idx, row ->
@@ -200,6 +213,23 @@ class TvOcrViewModel(
                     }
                     dynastyRepo.upsertOcrRecruits(entities)
                     statusFlow.value = "Saved ${entities.size} recruit(s) to CFB 27 Recruiting Board."
+                }
+
+                // [W006.7] Route scanned TV Player / Team Stat Sheets directly into Stats & Spreadsheets Vault!
+                OcrScreenTarget.PLAYER_STATS -> {
+                    val activeGame = prefsRepo.activeGameFlow.first()
+                    val activeProg = gameDayDao.getActiveProgramOnce(activeGame)
+                    val linkedCampaign = careerRepo.campaignsFlow.first().firstOrNull()
+                    val entities = rows.map { r ->
+                        mapOcrRowToPlayerStatEntity(
+                            row = r,
+                            campaignId = linkedCampaign?.id,
+                            campaignTag = linkedCampaign?.campaignTitle ?: activeProg?.teamName ?: activeGame.shortLabel,
+                            seasonYear = activeProg?.seasonYear ?: linkedCampaign?.currentSeasonYear ?: 2027
+                        )
+                    }
+                    entities.forEach { careerRepo.savePlayerStatLine(it) }
+                    statusFlow.value = "Saved ${entities.size} stat line(s) to Player Trading Cards & Player_Game_Stats sheet!"
                 }
 
                 OcrScreenTarget.CAP_TABLE, OcrScreenTarget.DEPTH_CHART -> {
@@ -264,12 +294,85 @@ class TvOcrViewModel(
     }
 
     companion object {
+        internal fun mapOcrRowToPlayerStatEntity(
+            row: OcrExtractedFieldRow,
+            campaignId: Long?,
+            campaignTag: String,
+            seasonYear: Int
+        ): PlayerStatLineEntity {
+            val pos = row.positionOrTag.trim().uppercase().ifBlank { "QB" }
+            val a = row.numericMetricA
+            val b = row.numericMetricB
+            return when (pos) {
+                "QB" -> PlayerStatLineEntity(
+                    campaignId = campaignId,
+                    campaignTag = campaignTag,
+                    seasonYear = seasonYear,
+                    scopeLabel = "5× TV OCR",
+                    playerName = row.primaryLabel,
+                    position = pos,
+                    passCompletions = (a / 14).coerceAtLeast(1),
+                    passAttempts = (a / 9).coerceAtLeast(1),
+                    passYards = a,
+                    passTouchdowns = b,
+                    honorsOrNotes = row.rawNotes
+                )
+                "RB", "HB", "FB" -> PlayerStatLineEntity(
+                    campaignId = campaignId,
+                    campaignTag = campaignTag,
+                    seasonYear = seasonYear,
+                    scopeLabel = "5× TV OCR",
+                    playerName = row.primaryLabel,
+                    position = pos,
+                    rushAttempts = (a / 5).coerceAtLeast(1),
+                    rushYards = a,
+                    rushTouchdowns = b,
+                    honorsOrNotes = row.rawNotes
+                )
+                "WR", "TE" -> PlayerStatLineEntity(
+                    campaignId = campaignId,
+                    campaignTag = campaignTag,
+                    seasonYear = seasonYear,
+                    scopeLabel = "5× TV OCR",
+                    playerName = row.primaryLabel,
+                    position = pos,
+                    receptions = (a / 13).coerceAtLeast(1),
+                    receivingYards = a,
+                    receivingTouchdowns = b,
+                    honorsOrNotes = row.rawNotes
+                )
+                "K" -> PlayerStatLineEntity(
+                    campaignId = campaignId,
+                    campaignTag = campaignTag,
+                    seasonYear = seasonYear,
+                    scopeLabel = "5× TV OCR",
+                    playerName = row.primaryLabel,
+                    position = pos,
+                    fieldGoalsMade = a,
+                    fieldGoalsAttempted = b.coerceAtLeast(a),
+                    honorsOrNotes = row.rawNotes
+                )
+                else -> PlayerStatLineEntity(
+                    campaignId = campaignId,
+                    campaignTag = campaignTag,
+                    seasonYear = seasonYear,
+                    scopeLabel = "5× TV OCR",
+                    playerName = row.primaryLabel,
+                    position = pos,
+                    totalTackles = a,
+                    sacksTenths = b * 10,
+                    honorsOrNotes = row.rawNotes
+                )
+            }
+        }
+
         fun factory(
             prefsRepo: CoachPreferencesRepository,
             gameDayDao: GameDayDao,
             gameDayRepo: GameDayRepository,
             dynastyRepo: DynastyRepository,
             franchiseRepo: MaddenFranchiseRepository,
+            careerRepo: CareerVaultRepository,
             syncAuditDao: SyncAuditDao
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -280,6 +383,7 @@ class TvOcrViewModel(
                     gameDayRepo = gameDayRepo,
                     dynastyRepo = dynastyRepo,
                     franchiseRepo = franchiseRepo,
+                    careerRepo = careerRepo,
                     syncAuditDao = syncAuditDao
                 ) as T
             }

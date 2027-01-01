@@ -234,7 +234,8 @@ class CareerVaultViewModel(
         seasonYear: Int,
         statusLabel: String,
         difficulty: String,
-        notes: String
+        notes: String,
+        coverImagePath: String = ""
     ) {
         viewModelScope.launch {
             careerRepo.saveCampaign(
@@ -248,10 +249,25 @@ class CareerVaultViewModel(
                     currentSeasonYear = seasonYear.coerceIn(1990, 2099),
                     statusLabel = statusLabel.ifBlank { "ACTIVE" },
                     difficultyOrSliders = difficulty.trim(),
-                    careerNotesAndGoals = notes.trim()
+                    careerNotesAndGoals = notes.trim(),
+                    coverImagePath = coverImagePath
                 )
             )
             bannerFlow.value = "Saved '${title.trim().ifBlank { "My Dynasty Save" }}' to your Gaming & Dynasty List."
+        }
+    }
+
+    fun updateCampaignCoverPhoto(campaign: GamingCampaignEntity, photoPath: String) {
+        viewModelScope.launch {
+            careerRepo.saveCampaign(campaign.copy(coverImagePath = photoPath))
+            bannerFlow.value = "Updated custom cover photo for '${campaign.campaignTitle}'."
+        }
+    }
+
+    fun updatePlayerStatPhoto(stat: PlayerStatLineEntity, photoPath: String) {
+        viewModelScope.launch {
+            careerRepo.savePlayerStatLine(stat.copy(photoPath = photoPath))
+            bannerFlow.value = "Updated trading-card headshot for ${stat.playerName}."
         }
     }
 
@@ -273,7 +289,8 @@ class CareerVaultViewModel(
                 weekNumber = 1,
                 conferenceOrDivision = campaign.campaignTitle,
                 offensivePlaybook = "Custom",
-                defensivePlaybook = "Custom"
+                defensivePlaybook = "Custom",
+                teamLogoPath = campaign.coverImagePath.ifBlank { null }
             )
             bannerFlow.value = "Activated '${campaign.teamOrCharacterName}' (${targetGame.shortLabel}) on Live Sideline!"
         }

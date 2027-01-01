@@ -346,7 +346,8 @@ class GameDayViewModel(
         myTimeouts: Int,
         oppTimeouts: Int,
         wearAndTearNote: String,
-        startFreshSession: Boolean
+        startFreshSession: Boolean,
+        teamLogoPath: String? = null
     ) {
         val activeGame = uiState.value.activeGame
         val existingSession = uiState.value.session
@@ -358,7 +359,8 @@ class GameDayViewModel(
                 weekNumber = weekNumber,
                 conferenceOrDivision = conferenceOrDiv,
                 offensivePlaybook = offPlaybook,
-                defensivePlaybook = defPlaybook
+                defensivePlaybook = defPlaybook,
+                teamLogoPath = teamLogoPath
             )
             val totalSeconds = (clockMinutes.coerceIn(0, 15) * 60) + clockSeconds.coerceIn(0, 59)
             val sessionToSave = GameSessionEntity(

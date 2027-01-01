@@ -139,6 +139,7 @@ enum class CapActionType(val label: String) {
 @Serializable
 enum class OcrScreenTarget(val label: String, val gameAffinity: GameTitle?) {
     RECRUIT_BOARD("CFB 27 Recruiting Board", GameTitle.CFB_27),
+    PLAYER_STATS("Player / Team Stat Sheet", null),
     DEPTH_CHART("Team Depth Chart", null),
     BOX_SCORE("Live Box Score / Drive Stats", null),
     CAP_TABLE("Madden 27 Salary Cap Table", GameTitle.MADDEN_27)

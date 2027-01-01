@@ -1,6 +1,7 @@
 package com.sidelineiq.app.data.local.entity
 
 import androidx.compose.runtime.Immutable
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -28,6 +29,7 @@ data class CoachProgramEntity(
     val conferenceOrDivision: String,
     val offensivePlaybook: String,
     val defensivePlaybook: String,
+    @ColumnInfo(defaultValue = "") val teamLogoPath: String = "",
     val isActiveProfile: Boolean = true
 )
 

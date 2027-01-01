@@ -45,6 +45,9 @@ import com.sidelineiq.app.core.designsystem.SidelineCardBorder
 import com.sidelineiq.app.core.designsystem.SidelineHapticCue
 import com.sidelineiq.app.core.designsystem.SidelineTextField
 import com.sidelineiq.app.core.designsystem.TacticalAmber
+import com.sidelineiq.app.core.designsystem.VisualGaugeRing
+import com.sidelineiq.app.core.designsystem.VisualStatBar
+import com.sidelineiq.app.core.media.SidelineTradingCardAvatar
 import com.sidelineiq.app.core.model.FlipRiskLevel
 import com.sidelineiq.app.core.model.NilRiskLevel
 import com.sidelineiq.app.core.model.RecruitStage
@@ -58,15 +61,24 @@ import com.sidelineiq.app.domain.cfb27.DynastyAndRecruitingEngines
 fun ColumnScope.CfbDynastyTopReadOnlyHud(state: CfbDynastyUiState) {
     val b = state.budget
     val summary = state.budgetSummary
+    val allocFraction = if (b != null && summary != null && b.totalDynastyPoints > 0) {
+        summary.allocatedPoints.toFloat() / b.totalDynastyPoints.toFloat()
+    } else 0.05f
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        SidelineTradingCardAvatar(
+            imagePath = "",
+            monogramText = "CFB",
+            accentColor = CfbEmerald,
+            size = 44.dp
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "CFB 27 DYNASTY HUB ${b?.let { "• ${it.seasonYear}" } ?: "• CLEAN SLATE"}",
+                text = "CFB 27 DYNASTY HUB ${b?.let { "• ${it.seasonYear}" } ?: "• CLEAN SLATE"} • ${state.totalWeeklyHoursUsed} HRS",
                 style = MaterialTheme.typography.labelSmall,
                 color = CfbEmerald
             )
@@ -81,10 +93,12 @@ fun ColumnScope.CfbDynastyTopReadOnlyHud(state: CfbDynastyUiState) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = "${state.totalWeeklyHoursUsed} HRS",
-            style = MaterialTheme.typography.labelLarge,
-            color = TacticalAmber
+        VisualGaugeRing(
+            valueText = if (b != null && summary != null && b.totalDynastyPoints > 0) "${(allocFraction * 100).toInt()}%" else "0%",
+            caption = "Used",
+            progressFraction = allocFraction,
+            ringColor = CfbEmerald,
+            size = 46.dp
         )
     }
 
@@ -201,6 +215,7 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                         Triple(2, "Recruiting & Portal NIL Pool", b.recruitingNilPts),
                         Triple(3, "Roster Retention NIL Pool", b.rosterRetentionNilPts)
                     )
+                    val totalCap = b.totalDynastyPoints.coerceAtLeast(1).toFloat()
                     buckets.forEach { (idx, title, pts) ->
                         Surface(
                             shape = RoundedCornerShape(14.dp),
@@ -209,13 +224,12 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text(text = title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                                    Text(text = "$pts pts", style = MaterialTheme.typography.labelLarge, color = CfbEmerald)
-                                }
+                                VisualStatBar(
+                                    label = title,
+                                    valueLabel = "$pts / ${b.totalDynastyPoints} pts",
+                                    fraction = pts / totalCap,
+                                    barColor = CfbEmerald
+                                )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     BigThumbButton(
                                         text = "−20 Pts",
@@ -268,9 +282,15 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                SidelineTradingCardAvatar(
+                                    imagePath = "",
+                                    monogramText = item.position,
+                                    accentColor = borderColor,
+                                    size = 44.dp
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "${item.position} ${item.athleteName} (${if (item.isReturningPlayer) "Retention" else "Recruit"})",
@@ -288,6 +308,12 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                                     Text("Del", color = AlertCrimson, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
+                            VisualStatBar(
+                                label = "NIL Offer vs Expected Ratio",
+                                valueLabel = "\$${item.offeredNilThousands}K / \$${item.expectedNilThousands}K",
+                                fraction = item.offeredNilThousands.toFloat() / (item.expectedNilThousands.coerceAtLeast(1) * 1.4f),
+                                barColor = borderColor
+                            )
                             Text(
                                 text = eval.warningMessage,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -363,6 +389,7 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                         rec.flipRiskLevel == FlipRiskLevel.WATCH -> TacticalAmber
                         else -> CfbEmerald
                     }
+                    val stageFrac = (RecruitStage.entries.indexOf(rec.stage) + 1) / RecruitStage.entries.size.toFloat()
 
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -373,11 +400,17 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                SidelineTradingCardAvatar(
+                                    imagePath = "",
+                                    monogramText = "${rec.starRating}★",
+                                    accentColor = cardAccent,
+                                    size = 44.dp
+                                )
                                 Text(
-                                    text = "${rec.starRating}★ ${rec.position} ${rec.fullName} (T${rec.pipelineTier})",
+                                    text = "${rec.position} ${rec.fullName} (Pipe T${rec.pipelineTier})",
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
@@ -389,8 +422,14 @@ fun ColumnScope.CfbDynastyBottomThumbDeck(
                                     color = cardAccent
                                 )
                             }
+                            VisualStatBar(
+                                label = "Funnel Stage & Weekly Hours (${rec.weeklyHoursAllocated}/${rec.maxHoursCap}h)",
+                                valueLabel = rec.stage.label,
+                                fraction = stageFrac,
+                                barColor = cardAccent
+                            )
                             Text(
-                                text = "Dealbreaker: ${rec.dealbreakerName} (${rec.myDealbreakerGrade.display}/${rec.requiredDealbreakerGrade.display}) • Pitch ${rec.motivatorGrade1.display}/${rec.motivatorGrade2.display}/${rec.motivatorGrade3.display} • ${rec.weeklyHoursAllocated}/${rec.maxHoursCap} Hrs",
+                                text = "Dealbreaker: ${rec.dealbreakerName} (${rec.myDealbreakerGrade.display}/${rec.requiredDealbreakerGrade.display}) • Pitch ${rec.motivatorGrade1.display}/${rec.motivatorGrade2.display}/${rec.motivatorGrade3.display}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = HudMutedText
                             )

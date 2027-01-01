@@ -54,7 +54,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
         PlayerStatLineEntity::class,
         CustomSpreadsheetRowEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(SidelineConverters::class)
@@ -183,6 +183,15 @@ abstract class SidelineIqDatabase : RoomDatabase() {
             }
         }
 
+        // [W006.6] Lossless v3 -> v4 migration adding picture-based photo columns for Team Crests, Game Covers & Player Headshots
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `coach_programs` ADD COLUMN `teamLogoPath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `gaming_campaigns` ADD COLUMN `coverImagePath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `player_stat_lines` ADD COLUMN `photoPath` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun build(context: Context): SidelineIqDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -190,7 +199,7 @@ abstract class SidelineIqDatabase : RoomDatabase() {
                 "sideline_iq_v1.db"
             )
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

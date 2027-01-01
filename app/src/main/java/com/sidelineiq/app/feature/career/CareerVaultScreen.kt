@@ -1,5 +1,8 @@
 package com.sidelineiq.app.feature.career
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,11 +33,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,12 +55,18 @@ import com.sidelineiq.app.core.designsystem.SidelineCardBorder
 import com.sidelineiq.app.core.designsystem.SidelineHapticCue
 import com.sidelineiq.app.core.designsystem.SidelineTextField
 import com.sidelineiq.app.core.designsystem.TacticalAmber
+import com.sidelineiq.app.core.designsystem.VisualGaugeRing
+import com.sidelineiq.app.core.designsystem.VisualStatBar
+import com.sidelineiq.app.core.media.SidelineHeroCoverBanner
+import com.sidelineiq.app.core.media.SidelineMediaStore
+import com.sidelineiq.app.core.media.SidelineTradingCardAvatar
 import com.sidelineiq.app.data.local.entity.CustomSpreadsheetRowEntity
 import com.sidelineiq.app.data.local.entity.DynastySeasonRecordEntity
 import com.sidelineiq.app.data.local.entity.GamingCampaignEntity
 import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
 import com.sidelineiq.app.domain.career.CareerSpreadsheetEngine
 import com.sidelineiq.app.domain.career.SpreadsheetWorkbookTab
+import kotlinx.coroutines.launch
 
 @Composable
 fun ColumnScope.CareerVaultTopReadOnlyHud(state: CareerVaultUiState) {
@@ -68,28 +79,36 @@ fun ColumnScope.CareerVaultTopReadOnlyHud(state: CareerVaultUiState) {
 
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        SidelineTradingCardAvatar(
+            imagePath = state.campaigns.firstOrNull { it.coverImagePath.isNotBlank() }?.coverImagePath.orEmpty(),
+            monogramText = "${sum.totalChampionships}🏆",
+            accentColor = TacticalAmber,
+            size = 44.dp
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "CAREER VAULT • ${sum.totalCampaigns} GAMING/DYNASTY SAVES (${sum.activeCampaignsCount} ACTIVE)",
+                text = "CAREER VAULT • ${sum.totalCampaigns} SAVES (${sum.activeCampaignsCount} ACTIVE) • ${sum.totalChampionships} TITLES",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = "All-Time Ledger & Spreadsheet Studio",
+                text = "Visual Career Gallery & Spreadsheets",
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = "${sum.totalChampionships} TITLES",
-            style = MaterialTheme.typography.labelLarge,
-            color = TacticalAmber
+        VisualGaugeRing(
+            valueText = "${sum.careerWinPct}%",
+            caption = "Win %",
+            progressFraction = sum.careerWinPct / 100f,
+            ringColor = CfbEmerald,
+            size = 46.dp
         )
     }
 
@@ -119,7 +138,9 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
     onSelectStatFilter: (StatCategoryFilter) -> Unit,
     onSelectWorkbookTab: (SpreadsheetWorkbookTab) -> Unit,
     onSelectCustomSheetName: (String) -> Unit,
-    onSaveCampaign: (Long, String, String, String, String, String, Int, String, String, String) -> Unit,
+    onSaveCampaign: (Long, String, String, String, String, String, Int, String, String, String, String) -> Unit,
+    onUpdateCampaignCoverPhoto: (GamingCampaignEntity, String) -> Unit,
+    onUpdatePlayerStatPhoto: (PlayerStatLineEntity, String) -> Unit,
     onActivateCampaignOnSideline: (GamingCampaignEntity) -> Unit,
     onDeleteCampaign: (GamingCampaignEntity) -> Unit,
     onSaveSeasonRecord: (Long, Int, String, Int, Int, Int, Int, Int, Int, Int, String, Boolean, String, String) -> Unit,
@@ -135,19 +156,52 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
     onOpenGoogleSheet: (String) -> Unit,
     onSaveGoogleSheetUrl: (String) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
     var editingCampaign by remember { mutableStateOf<GamingCampaignEntity?>(null) }
     var showCampaignSheet by rememberSaveable { mutableStateOf(false) }
+    var coverTargetCampaign by remember { mutableStateOf<GamingCampaignEntity?>(null) }
 
     var preselectedCampaignIdForSeason by rememberSaveable { mutableStateOf<Long?>(null) }
     var showSeasonSheet by rememberSaveable { mutableStateOf(false) }
 
     var editingStatLine by remember { mutableStateOf<PlayerStatLineEntity?>(null) }
     var showStatSheet by rememberSaveable { mutableStateOf(false) }
+    var headshotTargetStat by remember { mutableStateOf<PlayerStatLineEntity?>(null) }
 
     var editingCustomRow by remember { mutableStateOf<CustomSpreadsheetRowEntity?>(null) }
     var showCustomRowSheet by rememberSaveable { mutableStateOf(false) }
     var showGoogleSheetUrlEditor by rememberSaveable { mutableStateOf(false) }
     var importTargetSheetName by rememberSaveable { mutableStateOf(state.activeCustomSheetName) }
+
+    // [W006.6] Zero-permission Android 18 Photo Picker for 1-tap Campaign Cover Art
+    val cardCoverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = coverTargetCampaign
+        if (uri != null && target != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "campaign_cover")?.let { savedPath ->
+                    onUpdateCampaignCoverPhoto(target, savedPath)
+                }
+            }
+        }
+    }
+
+    // [W006.6] Zero-permission Android 18 Photo Picker for 1-tap Player Trading-Card Headshots
+    val playerHeadshotPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        val target = headshotTargetStat
+        if (uri != null && target != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "player_headshot")?.let { savedPath ->
+                    onUpdatePlayerStatPhoto(target, savedPath)
+                }
+            }
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -212,7 +266,7 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                 ) {
                     BigThumbButton(
                         text = "+ Add Game / Dynasty",
-                        subLabel = "CFB, Madden, or any game",
+                        subLabel = "Cover Art + Career",
                         onClick = {
                             editingCampaign = null
                             showCampaignSheet = true
@@ -235,7 +289,6 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                     )
                 }
 
-                // Status Filter Pills
                 val statuses = listOf(null to "All Saves", "ACTIVE" to "Active", "ONLINE LEAGUE" to "Online", "BACKLOG" to "Backlog", "HALL OF FAME" to "Hall of Fame")
                 Row(
                     modifier = Modifier
@@ -267,10 +320,15 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                         border = BorderStroke(1.dp, SidelineCardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Your Overall Gaming & Dynasty List Is Clean", style = MaterialTheme.typography.titleMedium)
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SidelineHeroCoverBanner(
+                                imagePath = "",
+                                title = "Your Picture-Based Gaming & Dynasty Gallery",
+                                subtitleBadge = "CLEAN SLATE • ADD COVER PHOTOS & SCREENSHOTS",
+                                accentColor = CfbEmerald
+                            )
                             Text(
-                                "Track every CFB 27 Dynasty, Madden 27 Franchise, 32-user online league, and your entire gaming rotation in one place—with year-by-year W-L history and trophy counts.",
+                                "Track every CFB 27 Dynasty, Madden 27 Franchise, online league, and your entire gaming rotation with custom cover photos, stadium screenshots, year-by-year W-L history, and trophy counts.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = HudMutedText
                             )
@@ -284,40 +342,35 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                     val l = campSeasons.sumOf { it.losses }
                     val t = campSeasons.sumOf { it.ties }
                     val titles = campSeasons.count { it.wonChampionship }
+                    val totalG = w + l + t
+                    val winFrac = if (totalG > 0) w.toFloat() / totalG.toFloat() else 0.05f
                     val canActivateSideline = camp.linkedSidelineGameName.isNotBlank() ||
                         camp.gameName.contains("CFB", ignoreCase = true) ||
                         camp.gameName.contains("College", ignoreCase = true) ||
                         camp.gameName.contains("Madden", ignoreCase = true)
+                    val cardAccent = if (camp.gameName.contains("Madden", ignoreCase = true)) MaddenElectricBlue else CfbEmerald
 
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = SidelineCard,
-                        border = BorderStroke(1.2.dp, if (camp.statusLabel == "ACTIVE") CfbEmerald else SidelineCardBorder),
+                        border = BorderStroke(1.2.dp, if (camp.statusLabel == "ACTIVE") cardAccent else SidelineCardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "${camp.gameName.uppercase()} • ${camp.statusLabel} • YR ${camp.currentSeasonYear}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = TacticalAmber
-                                    )
-                                    Text(
-                                        text = "${camp.campaignTitle} — ${camp.teamOrCharacterName}",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                }
-                                Text(
-                                    text = "${w}-${l}${if (t > 0) "-$t" else ""}${if (titles > 0) " • ${titles}×🏆" else ""}",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = CfbEmerald
-                                )
-                            }
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // [W006.6] Picture-Based Hero Cover Banner on every Gaming / Dynasty Save Card!
+                            SidelineHeroCoverBanner(
+                                imagePath = camp.coverImagePath,
+                                title = "${camp.campaignTitle} — ${camp.teamOrCharacterName}",
+                                subtitleBadge = "${camp.gameName.uppercase()} • ${camp.statusLabel} • YR ${camp.currentSeasonYear}",
+                                accentColor = cardAccent
+                            )
+
+                            VisualStatBar(
+                                label = "All-Time Save Record (${campSeasons.size} Seasons)",
+                                valueLabel = "${w}-${l}${if (t > 0) "-$t" else ""}${if (titles > 0) " • ${titles}×🏆" else ""}",
+                                fraction = winFrac,
+                                barColor = cardAccent
+                            )
 
                             if (camp.coachOrHandleName.isNotBlank() || camp.difficultyOrSliders.isNotBlank()) {
                                 Text(
@@ -362,22 +415,30 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                             }
 
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OutlinedButton(
                                     onClick = {
+                                        coverTargetCampaign = camp
+                                        cardCoverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                    }
+                                ) {
+                                    Text("📷 Cover", style = MaterialTheme.typography.labelSmall, color = TacticalAmber)
+                                }
+                                OutlinedButton(
+                                    onClick = {
                                         preselectedCampaignIdForSeason = camp.id
                                         showSeasonSheet = true
-                                    },
-                                    modifier = Modifier.weight(1f)
+                                    }
                                 ) {
                                     Text("+ Season", style = MaterialTheme.typography.labelSmall, color = TacticalAmber)
                                 }
                                 if (canActivateSideline) {
                                     OutlinedButton(
-                                        onClick = { onActivateCampaignOnSideline(camp) },
-                                        modifier = Modifier.weight(1.2f)
+                                        onClick = { onActivateCampaignOnSideline(camp) }
                                     ) {
                                         Text("Use on Sideline", style = MaterialTheme.typography.labelSmall, color = CfbEmerald)
                                     }
@@ -401,8 +462,8 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
 
             CareerVaultDeckTab.PLAYER_AND_GAME_STATS -> {
                 BigThumbButton(
-                    text = "+ Add Player or Single-Game Stat Line",
-                    subLabel = "Passing, Rushing, Receiving, Defense & Kicking",
+                    text = "+ Add Player Trading-Card Stat Line",
+                    subLabel = "Photo + Passing, Rushing, Receiving & Defense",
                     onClick = {
                         editingStatLine = null
                         showStatSheet = true
@@ -443,12 +504,20 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                         border = BorderStroke(1.dp, SidelineCardBorder),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "No player or game stats entered yet. Tap '+ Add Player or Single-Game Stat Line' above to log QBs, RBs, WRs, defenders, or box scores—auto-syncs to your Spreadsheet tab & CSV export.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = HudMutedText,
-                            modifier = Modifier.padding(14.dp)
-                        )
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SidelineHeroCoverBanner(
+                                imagePath = "",
+                                title = "Player Trading Cards & Box-Score Vault",
+                                subtitleBadge = "ADD PHOTOS OR SNAP TV STATS WITH 5× OCR",
+                                accentColor = MaddenElectricBlue,
+                                height = 82.dp
+                            )
+                            Text(
+                                text = "Log QBs, RBs, WRs, defenders, or single-game box scores with custom player photos & visual stat bars—or snap your TV stat screen with 5× TV OCR!",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = HudMutedText
+                            )
+                        }
                     }
                 }
 
@@ -468,15 +537,22 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = SidelineCard,
-                        border = BorderStroke(1.dp, SidelineCardBorder),
+                        border = BorderStroke(1.2.dp, MaddenElectricBlue.copy(alpha = 0.55f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                // [W006.6] Circular Player Trading-Card Avatar with custom photo or neon position emblem!
+                                SidelineTradingCardAvatar(
+                                    imagePath = st.photoPath,
+                                    monogramText = st.position,
+                                    accentColor = MaddenElectricBlue,
+                                    size = 54.dp
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = "$saveTag • ${st.seasonYear} (${st.scopeLabel}) • ${st.gamesPlayed} GP",
@@ -489,6 +565,13 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            headshotTargetStat = st
+                                            playerHeadshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                        },
+                                        contentPadding = PaddingValues(horizontal = 7.dp, vertical = 2.dp)
+                                    ) { Text("📷", style = MaterialTheme.typography.labelSmall) }
                                     OutlinedButton(
                                         onClick = {
                                             editingStatLine = st
@@ -504,31 +587,35 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
                             }
 
                             if (st.passAttempts > 0 || st.passYards != 0 || st.passTouchdowns > 0) {
-                                Text(
-                                    text = "PASS: ${st.passCompletions}/${st.passAttempts} ($cmpPct%) • ${st.passYards} yds • ${st.passTouchdowns} TD / ${st.interceptionsThrown} INT • NFL Rtg $nflRtg • CFB Eff $cfbEff",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaddenElectricBlue
+                                VisualStatBar(
+                                    label = "PASS ${st.passCompletions}/${st.passAttempts} ($cmpPct%) • NFL Rtg $nflRtg • CFB Eff $cfbEff",
+                                    valueLabel = "${st.passYards} yds • ${st.passTouchdowns} TD / ${st.interceptionsThrown} INT",
+                                    fraction = st.passYards / 4500f,
+                                    barColor = MaddenElectricBlue
                                 )
                             }
                             if (st.rushAttempts > 0 || st.rushYards != 0 || st.rushTouchdowns > 0) {
-                                Text(
-                                    text = "RUSH: ${st.rushAttempts} car • ${st.rushYards} yds ($ypc YPC) • ${st.rushTouchdowns} TD",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = CfbEmerald
+                                VisualStatBar(
+                                    label = "RUSH ${st.rushAttempts} car ($ypc YPC)",
+                                    valueLabel = "${st.rushYards} yds • ${st.rushTouchdowns} TD",
+                                    fraction = st.rushYards / 1600f,
+                                    barColor = CfbEmerald
                                 )
                             }
                             if (st.receptions > 0 || st.receivingYards != 0 || st.receivingTouchdowns > 0) {
-                                Text(
-                                    text = "REC: ${st.receptions} rec • ${st.receivingYards} yds ($ypr YPR) • ${st.receivingTouchdowns} TD",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color.White
+                                VisualStatBar(
+                                    label = "REC ${st.receptions} catches ($ypr YPR)",
+                                    valueLabel = "${st.receivingYards} yds • ${st.receivingTouchdowns} TD",
+                                    fraction = st.receivingYards / 1600f,
+                                    barColor = Color(0xFF38BDF8)
                                 )
                             }
                             if (st.totalTackles > 0 || st.sacksTenths > 0 || st.defensiveInterceptions > 0 || st.fieldGoalsAttempted > 0) {
-                                Text(
-                                    text = "DEF/ST: ${st.totalTackles} TKL • ${st.tacklesForLoss} TFL • ${CareerSpreadsheetEngine.formatSacksTenths(st.sacksTenths)} Sacks • ${st.defensiveInterceptions} INT • ${st.forcedFumbles} FF${if (st.fieldGoalsAttempted > 0) " • ${st.fieldGoalsMade}/${st.fieldGoalsAttempted} FG" else ""}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = TacticalAmber
+                                VisualStatBar(
+                                    label = "DEF/ST ${st.tacklesForLoss} TFL • ${st.defensiveInterceptions} INT • ${st.forcedFumbles} FF${if (st.fieldGoalsAttempted > 0) " • ${st.fieldGoalsMade}/${st.fieldGoalsAttempted} FG" else ""}",
+                                    valueLabel = "${st.totalTackles} TKL • ${CareerSpreadsheetEngine.formatSacksTenths(st.sacksTenths)} Sacks",
+                                    fraction = (st.totalTackles + (st.sacksTenths / 2f)) / 120f,
+                                    barColor = TacticalAmber
                                 )
                             }
                             if (st.honorsOrNotes.isNotBlank()) {
@@ -777,8 +864,8 @@ fun ColumnScope.CareerVaultBottomThumbDeck(
         AddOrEditCampaignSheet(
             existing = editingCampaign,
             onDismiss = { showCampaignSheet = false },
-            onSave = { id, title, game, linked, team, coach, yr, status, diff, notes ->
-                onSaveCampaign(id, title, game, linked, team, coach, yr, status, diff, notes)
+            onSave = { id, title, game, linked, team, coach, yr, status, diff, notes, coverPath ->
+                onSaveCampaign(id, title, game, linked, team, coach, yr, status, diff, notes, coverPath)
                 showCampaignSheet = false
             }
         )
@@ -908,8 +995,10 @@ private fun SpreadsheetCell(
 private fun AddOrEditCampaignSheet(
     existing: GamingCampaignEntity?,
     onDismiss: () -> Unit,
-    onSave: (Long, String, String, String, String, String, Int, String, String, String) -> Unit
+    onSave: (Long, String, String, String, String, String, Int, String, String, String, String) -> Unit
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var title by remember { mutableStateOf(existing?.campaignTitle.orEmpty()) }
     var gameName by remember { mutableStateOf(existing?.gameName ?: "CFB 27") }
@@ -920,6 +1009,19 @@ private fun AddOrEditCampaignSheet(
     var status by remember { mutableStateOf(existing?.statusLabel ?: "ACTIVE") }
     var difficulty by remember { mutableStateOf(existing?.difficultyOrSliders.orEmpty()) }
     var notes by remember { mutableStateOf(existing?.careerNotesAndGoals.orEmpty()) }
+    var coverPath by remember { mutableStateOf(existing?.coverImagePath.orEmpty()) }
+
+    val coverPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "campaign_cover")?.let {
+                    coverPath = it
+                }
+            }
+        }
+    }
 
     val quickGames = listOf(
         "CFB 27" to "CFB_27",
@@ -944,6 +1046,23 @@ private fun AddOrEditCampaignSheet(
                 style = MaterialTheme.typography.titleMedium,
                 color = CfbEmerald
             )
+            SidelineHeroCoverBanner(
+                imagePath = coverPath,
+                title = title.ifBlank { "My Dynasty / Gaming Save" },
+                subtitleBadge = "${gameName.uppercase()} • $status",
+                accentColor = CfbEmerald,
+                height = 84.dp
+            )
+            OutlinedButton(
+                onClick = { coverPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (coverPath.isBlank()) "📷 Choose Custom Cover Art / Stadium Screenshot" else "📷 Change Cover Art Photo",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TacticalAmber
+                )
+            }
             Text("Quick Game Preset (or type any game below):", style = MaterialTheme.typography.labelSmall, color = HudMutedText)
             Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 quickGames.forEach { (gLabel, link) ->
@@ -989,7 +1108,8 @@ private fun AddOrEditCampaignSheet(
                         seasonYear.toIntOrNull() ?: 2027,
                         status,
                         difficulty,
-                        notes
+                        notes,
+                        coverPath
                     )
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -1118,6 +1238,8 @@ private fun AddOrEditPlayerStatSheet(
     onDismiss: () -> Unit,
     onSave: (PlayerStatLineEntity) -> Unit
 ) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedCampId by remember { mutableStateOf(existing?.campaignId ?: campaigns.firstOrNull()?.id) }
     var customTag by remember { mutableStateOf(existing?.campaignTag.orEmpty()) }
@@ -1127,6 +1249,19 @@ private fun AddOrEditPlayerStatSheet(
     var pos by remember { mutableStateOf(existing?.position ?: "QB") }
     var clsAge by remember { mutableStateOf(existing?.classOrAgeLabel.orEmpty()) }
     var gp by remember { mutableStateOf((existing?.gamesPlayed ?: 1).toString()) }
+    var photoPath by remember { mutableStateOf(existing?.photoPath.orEmpty()) }
+
+    val headshotPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "player_headshot")?.let {
+                    photoPath = it
+                }
+            }
+        }
+    }
 
     var passCmp by remember { mutableStateOf((existing?.passCompletions ?: 0).toString()) }
     var passAtt by remember { mutableStateOf((existing?.passAttempts ?: 0).toString()) }
@@ -1162,10 +1297,33 @@ private fun AddOrEditPlayerStatSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = if (existing == null) "ADD PLAYER / GAME STAT LINE" else "EDIT STAT LINE",
+                text = if (existing == null) "ADD PLAYER TRADING-CARD STAT LINE" else "EDIT PLAYER TRADING-CARD STATS",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaddenElectricBlue
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SidelineTradingCardAvatar(
+                    imagePath = photoPath,
+                    monogramText = pos.ifBlank { "PLY" },
+                    accentColor = MaddenElectricBlue,
+                    size = 56.dp
+                )
+                OutlinedButton(
+                    onClick = { headshotPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (photoPath.isBlank()) "📷 Pick Player Headshot / Screenshot" else "📷 Change Player Photo",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TacticalAmber
+                    )
+                }
+            }
 
             if (campaigns.isNotEmpty()) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1264,7 +1422,8 @@ private fun AddOrEditPlayerStatSheet(
                             forcedFumbles = ff.toIntOrNull() ?: 0,
                             fieldGoalsMade = fgm.toIntOrNull() ?: 0,
                             fieldGoalsAttempted = fga.toIntOrNull() ?: 0,
-                            honorsOrNotes = notes.trim()
+                            honorsOrNotes = notes.trim(),
+                            photoPath = photoPath
                         )
                     )
                 },

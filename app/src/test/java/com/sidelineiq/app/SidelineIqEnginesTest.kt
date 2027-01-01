@@ -484,4 +484,92 @@ class SidelineIqEnginesTest {
         assertEquals(2, parsedCsv.size) // Header row + 1 stat row
         assertEquals("Julian Sayin", parsedCsv[1][3])
     }
+
+    @Test
+    fun wave006_tvOpticsDeskewGlareAntiMoireAndStatRouting() {
+        val w = 40
+        val h = 30
+        // 1. Balanced dark OLED TV frame -> zero glare hotspot warning
+        val balancedFrame = IntArray(w * h) { (0xFF shl 24) or (38 shl 16) or (46 shl 8) or 54 }
+        val cleanDiag = com.sidelineiq.app.data.ocr.TvImagePreProcessor.analyzeArgbPixels(
+            argbPixels = balancedFrame,
+            width = w,
+            height = h,
+            sampleStride = 1
+        )
+        assertEquals(null, cleanDiag.glareWarning)
+        assertTrue(cleanDiag.clippedHotspotPct < 1.0)
+
+        // 2. Specular room-lamp reflection (> 6.5% pixels clipped >= 246 luma) -> triggers ~5 deg tilt prompt
+        val glareFrame = balancedFrame.copyOf()
+        for (y in 8 until 16) {
+            for (x in 10 until 24) {
+                glareFrame[y * w + x] = (0xFF shl 24) or (255 shl 16) or (255 shl 8) or 255
+            }
+        }
+        val glareDiag = com.sidelineiq.app.data.ocr.TvImagePreProcessor.analyzeArgbPixels(
+            argbPixels = glareFrame,
+            width = w,
+            height = h,
+            sampleStride = 1
+        )
+        assertTrue(glareDiag.clippedHotspotPct > com.sidelineiq.app.data.ocr.TvImagePreProcessor.GLARE_HOTSPOT_WARN_PCT)
+        assertTrue(glareDiag.glareWarning?.contains("5°") == true)
+
+        // 3. 4-corner perspective homography source quad solver & separable 3-tap Gaussian anti-moire damper
+        val quad = com.sidelineiq.app.data.ocr.TvImagePreProcessor.computePerspectiveSourceQuad(
+            width = 1920,
+            height = 1080,
+            horizontalSkewRatio = 0.02f,
+            verticalKeystoneRatio = -0.015f
+        )
+        assertEquals(8, quad.size)
+        assertTrue(quad[0] > 0f)
+
+        // High-frequency alternating subpixel moire checkerboard (0 vs 200) is dampened toward ~100
+        val moireStripe = IntArray(9 * 9) { idx ->
+            val v = if (idx % 2 == 0) 200 else 0
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        val smoothed = com.sidelineiq.app.data.ocr.TvImagePreProcessor.applySeparableGaussianAntiMoire(
+            pixels = moireStripe,
+            width = 9,
+            height = 9
+        )
+        val centerRed = (smoothed[4 * 9 + 4] ushr 16) and 0xFF
+        assertTrue("Expected anti-moire kernel to dampen 0/200 checkerboard near 100, got $centerRed", centerRed in 85..115)
+
+        // 4. [W006.7] 5x TV Player Stat Sheet OCR parsing & position-aware Stat Vault entity mapping
+        val extractor = com.sidelineiq.app.data.ocr.TvScreenStructuredExtractor()
+        val parsedStatRows = extractor.parseMlKitTextBlocks(
+            rawText = """
+                Arch Manning QB 22 30 348 4
+                Jeremiah Smith WR 9 164 2
+                Abdul Carter EDGE 8 2
+            """.trimIndent(),
+            target = com.sidelineiq.app.core.model.OcrScreenTarget.PLAYER_STATS
+        )
+        assertEquals(3, parsedStatRows.size)
+        assertEquals("QB", parsedStatRows[0].positionOrTag)
+        assertEquals(348, parsedStatRows[0].numericMetricA)
+        assertEquals(4, parsedStatRows[0].numericMetricB)
+
+        val qbEntity = com.sidelineiq.app.feature.tvocr.TvOcrViewModel.mapOcrRowToPlayerStatEntity(
+            row = parsedStatRows[0],
+            campaignId = 1L,
+            campaignTag = "Texas Dynasty",
+            seasonYear = 2027
+        )
+        assertEquals(348, qbEntity.passYards)
+        assertEquals(4, qbEntity.passTouchdowns)
+
+        val edgeEntity = com.sidelineiq.app.feature.tvocr.TvOcrViewModel.mapOcrRowToPlayerStatEntity(
+            row = parsedStatRows[2],
+            campaignId = 1L,
+            campaignTag = "Penn St",
+            seasonYear = 2027
+        )
+        assertEquals(8, edgeEntity.totalTackles)
+        assertEquals(20, edgeEntity.sacksTenths) // 2.0 sacks = 20 tenths
+    }
 }

@@ -45,6 +45,9 @@ import com.sidelineiq.app.core.designsystem.SidelineCardBorder
 import com.sidelineiq.app.core.designsystem.SidelineHapticCue
 import com.sidelineiq.app.core.designsystem.SidelineTextField
 import com.sidelineiq.app.core.designsystem.TacticalAmber
+import com.sidelineiq.app.core.designsystem.VisualGaugeRing
+import com.sidelineiq.app.core.designsystem.VisualStatBar
+import com.sidelineiq.app.core.media.SidelineTradingCardAvatar
 import com.sidelineiq.app.core.model.CapActionType
 import com.sidelineiq.app.core.model.MaddenDevTrait
 import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
@@ -53,14 +56,21 @@ import com.sidelineiq.app.domain.madden27.MaddenCapAndDraftEngines
 
 @Composable
 fun ColumnScope.MaddenFranchiseTopReadOnlyHud(state: MaddenFranchiseUiState) {
+    val capRingFrac = ((state.effectiveCapSpaceMillions.toFloat() / 60f)).coerceIn(0.05f, 1.0f)
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        SidelineTradingCardAvatar(
+            imagePath = "",
+            monogramText = "NFL",
+            accentColor = MaddenElectricBlue,
+            size = 44.dp
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "MADDEN 27 FRONT OFFICE (${state.contracts.size} CONTRACTS)",
+                text = "MADDEN 27 FRONT OFFICE (${state.contracts.size} CONTRACTS) • ${if (state.projectedCapSavingsMillions >= 0) "+" else ""}\$${state.projectedCapSavingsMillions}M",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaddenElectricBlue
             )
@@ -71,10 +81,12 @@ fun ColumnScope.MaddenFranchiseTopReadOnlyHud(state: MaddenFranchiseUiState) {
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(
-            text = "${if (state.projectedCapSavingsMillions >= 0) "+" else ""}\$${state.projectedCapSavingsMillions}M",
-            style = MaterialTheme.typography.labelLarge,
-            color = if (state.projectedCapSavingsMillions >= 0) CfbEmerald else AlertCrimson
+        VisualGaugeRing(
+            valueText = "\$${state.effectiveCapSpaceMillions.toInt()}M",
+            caption = "Cap",
+            progressFraction = capRingFrac,
+            ringColor = if (state.effectiveCapSpaceMillions >= 0) CfbEmerald else AlertCrimson,
+            size = 46.dp
         )
     }
 
@@ -199,11 +211,17 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                SidelineTradingCardAvatar(
+                                    imagePath = "",
+                                    monogramText = "${player.overallRating}",
+                                    accentColor = accent,
+                                    size = 44.dp
+                                )
                                 Text(
-                                    text = "${player.position}${player.depthOrder} ${player.fullName} (${player.overallRating} OVR • Age ${player.age})",
+                                    text = "${player.position}${player.depthOrder} ${player.fullName} (Age ${player.age})",
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 1,
@@ -213,10 +231,11 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                                     Text("Del", color = AlertCrimson, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            Text(
-                                text = "${player.devTrait.label} • ${player.contractYearsLeft} yr(s) • Hit \$${sim.currentCapHitMillions}M → \$${sim.projectedNewCapHitMillions}M (Dead \$${player.totalPenaltyDeadCapMillions}M)",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = CfbEmerald
+                            VisualStatBar(
+                                label = "${player.devTrait.label} • ${player.contractYearsLeft} yr(s) • Dead \$${player.totalPenaltyDeadCapMillions}M",
+                                valueLabel = "\$${sim.currentCapHitMillions}M → \$${sim.projectedNewCapHitMillions}M",
+                                fraction = (sim.projectedNewCapHitMillions / 45.0).toFloat(),
+                                barColor = CfbEmerald
                             )
                             Text(
                                 text = sim.summaryNote,
@@ -282,18 +301,25 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                 state.draftProspects.forEach { prospect ->
                     val grade = MaddenCapAndDraftEngines.gradeDraftProspect(prospect)
                     val isLinked = prospect.linkedCfbRecruitId != null
+                    val pAccent = if (isLinked) TacticalAmber else MaddenElectricBlue
                     Surface(
                         shape = RoundedCornerShape(14.dp),
                         color = SidelineCard,
-                        border = BorderStroke(1.dp, if (isLinked) TacticalAmber else MaddenElectricBlue),
+                        border = BorderStroke(1.dp, pAccent),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
+                                SidelineTradingCardAvatar(
+                                    imagePath = "",
+                                    monogramText = prospect.scoutingLetterGrade,
+                                    accentColor = pAccent,
+                                    size = 44.dp
+                                )
                                 Text(
                                     text = "#${prospect.customBoardRank} ${prospect.position} ${prospect.fullName} (${prospect.college})",
                                     style = MaterialTheme.typography.titleMedium,
@@ -305,10 +331,11 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                                     Text("Del", color = AlertCrimson, style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            Text(
-                                text = "${prospect.scoutingLetterGrade} (Talent ${grade.trueTalentScore}) • ${prospect.archetype} • Proj Rd ${prospect.projectedRound}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaddenElectricBlue
+                            VisualStatBar(
+                                label = "${prospect.archetype} • Proj Rd ${prospect.projectedRound}",
+                                valueLabel = "True Talent ${grade.trueTalentScore}",
+                                fraction = grade.trueTalentScore / 100f,
+                                barColor = pAccent
                             )
                             Text(
                                 text = grade.archetypeFitNote,
