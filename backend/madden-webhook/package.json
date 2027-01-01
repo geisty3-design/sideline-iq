@@ -1,0 +1,17 @@
+{
+  "name": "sideline-iq-madden27-webhook",
+  "version": "1.0.0",
+  "private": true,
+  "main": "lib/index.js",
+  "scripts": {
+    "build": "tsc",
+    "deploy": "gcloud functions deploy madden27ExportWebhook --gen2 --runtime=nodejs22 --region=us-east1 --trigger-http"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0",
+    "firebase-functions": "^6.3.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.0"
+  }
+}

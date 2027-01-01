@@ -1,0 +1,67 @@
+name: Build Android 18 Pixel 10 Pro XL APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Sideline IQ
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (OpenJDK 25 ART Bytecode Compatible)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Android 18 Preview SDK ("Dev") & Build-Tools 37.0.2 Guardrail
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          if "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --list | grep -q "platforms;android-Dev"; then
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-Dev" "platforms;android-36" "build-tools;37.0.2"
+            echo "SIDELINE_SDK_CHANNEL=preview" >> "$GITHUB_ENV"
+          elif "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --list | grep -q "platforms;android-38"; then
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-38" "platforms;android-36" "build-tools;37.0.2"
+            echo "SIDELINE_SDK_CHANNEL=stable38" >> "$GITHUB_ENV"
+          else
+            "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
+            echo "SIDELINE_SDK_CHANNEL=local36" >> "$GITHUB_ENV"
+            echo "SIDELINE_BUILD_TOOLS=35.0.0" >> "$GITHUB_ENV"
+          fi
+
+      - name: Setup Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Run Unit Tests & Assemble Pixel 10 Pro XL Debug APK
+        run: |
+          EXTRA_ARGS="-Psideline.sdkChannel=${SIDELINE_SDK_CHANNEL:-preview}"
+          if [ -n "${SIDELINE_BUILD_TOOLS:-}" ]; then
+            EXTRA_ARGS="$EXTRA_ARGS -Psideline.buildTools=${SIDELINE_BUILD_TOOLS}"
+          fi
+          gradle testDebugUnitTest assembleDebug $EXTRA_ARGS --no-daemon
+          cp app/build/outputs/apk/debug/*.apk sideline-iq-pixel10proxl-debug.apk
+
+      - name: Upload Downloadable APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sideline-iq-pixel10proxl-apk
+          path: sideline-iq-pixel10proxl-debug.apk
+
+      - name: Publish Direct-Download APK to GitHub Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v1.0.0-android18-b${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" sideline-iq-pixel10proxl-debug.apk \
+            --title "Sideline IQ (${TAG}) — Pixel 10 Pro XL Android 18 APK" \
+            --notes "Tap **sideline-iq-pixel10proxl-debug.apk** below on your Google Pixel 10 Pro XL (Android 18 Beta / API 38) to download and install directly."
