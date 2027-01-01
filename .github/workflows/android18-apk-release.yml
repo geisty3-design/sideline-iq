@@ -59,7 +59,7 @@ jobs:
 
           cat build.log
           if [ $STATUS -ne 0 ]; then
-            grep -E "^e: |\[ksp\]|FAILURE:|Execution failed|Unresolved|What went wrong:" build.log | head -n 9 | while IFS= read -r line; do
+            grep -E "^e: |\[ksp\]|FAILURE:|Execution failed|Unresolved|What went wrong:|FAILED" build.log | head -n 9 | while IFS= read -r line; do
               echo "::error::${line}"
             done
             exit $STATUS

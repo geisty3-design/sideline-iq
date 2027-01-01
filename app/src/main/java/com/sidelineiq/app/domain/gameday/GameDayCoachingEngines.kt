@@ -411,20 +411,28 @@ object GameDayCoachingEngines {
             22 // Default unaccelerated huddle + snap rhythm
         }
 
-        // Simulate Victory Formation kneels on current set of downs (kneels never move chains, so CFB 1st-down stop doesn't interrupt kneels!)
+        // Simulate Victory Formation kneels on current set of downs
         var simClock = clockSecondsRemaining
         var remOppTimeouts = clampedOppTimeouts
         for (snapIdx in 0 until snapsAvailableToKneel) {
             val preSnapClock = simClock
-            simClock = max(0, simClock - playDurationSec)
-            val hitTwoMin = isEndHalfQuarter && preSnapClock > 120 && simClock <= 120
-            val isLastAvailableKneel = snapIdx == snapsAvailableToKneel - 1
-            if (hitTwoMin) {
-                simClock = 120
-            } else if (remOppTimeouts > 0 && !isLastAvailableKneel) {
+            val postSnapClock = max(0, preSnapClock - playDurationSec)
+            val snapCrossedTwoMin = isEndHalfQuarter && preSnapClock > 120 && postSnapClock <= 120
+            if (snapCrossedTwoMin) {
+                // Play itself crossed 2:00 -> automatic Two-Minute Stop freezes clock
+                simClock = postSnapClock
+            } else if (remOppTimeouts > 0) {
+                // Opponent immediately calls timeout after kneel to prevent 40s play-clock runoff
                 remOppTimeouts -= 1
+                simClock = postSnapClock
             } else {
-                simClock = max(0, simClock - playClockSeconds)
+                // No opponent timeouts left: bleed play clock unless running clock hits the 2:00 automatic stop
+                val postRunoffClock = max(0, postSnapClock - playClockSeconds)
+                simClock = if (isEndHalfQuarter && postSnapClock > 120 && postRunoffClock <= 120) {
+                    120
+                } else {
+                    postRunoffClock
+                }
             }
         }
 
