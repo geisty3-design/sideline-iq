@@ -33,7 +33,8 @@ data class CoachPreferencesSnapshot(
     val windAxis: WindVectorAxis = WindVectorAxis.HEAD_OR_TAIL,
     val isPostseasonRules: Boolean = false,
     val accelClockRunoff: AcceleratedClockRunoff = AcceleratedClockRunoff.OFF,
-    val ltpoAdaptive120Hz: Boolean = true
+    val ltpoAdaptive120Hz: Boolean = true,
+    val googleSheetWorkbookUrl: String = "https://docs.google.com/spreadsheets/d/1vCyTJLC_o0TSHcE-Mrp7CRHXvUk3Zhz-onqA4t1GqR0/edit"
 )
 
 class CoachPreferencesRepository(private val context: Context) {
@@ -57,6 +58,8 @@ class CoachPreferencesRepository(private val context: Context) {
         val LAST_GAMEDAY_TAB = stringPreferencesKey("wave001_last_gameday_tab")
         val LAST_CFB_TAB = stringPreferencesKey("wave001_last_cfb_tab")
         val LAST_MADDEN_TAB = stringPreferencesKey("wave001_last_madden_tab")
+        val LAST_CAREER_TAB = stringPreferencesKey("career_vault_last_tab")
+        val GOOGLE_SHEET_WORKBOOK_URL = stringPreferencesKey("master_google_sheet_workbook_url")
 
         // Wave 002 Improvements: Kicker KPW (70..99), Wind (-20..+20 mph + axis), Postseason OT rules
         val KICKER_KPW = intPreferencesKey("wave002_kicker_kpw")
@@ -134,6 +137,13 @@ class CoachPreferencesRepository(private val context: Context) {
     val lastGameDayTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_GAMEDAY_TAB] }.distinctUntilChanged()
     val lastCfbTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_CFB_TAB] }.distinctUntilChanged()
     val lastMaddenTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_MADDEN_TAB] }.distinctUntilChanged()
+    val lastCareerTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_CAREER_TAB] }.distinctUntilChanged()
+
+    val googleSheetWorkbookUrlFlow: Flow<String> = context.sidelineDataStore.data.map { prefs ->
+        prefs[Keys.GOOGLE_SHEET_WORKBOOK_URL]
+            ?.takeIf { it.isNotBlank() }
+            ?: "https://docs.google.com/spreadsheets/d/1vCyTJLC_o0TSHcE-Mrp7CRHXvUk3Zhz-onqA4t1GqR0/edit"
+    }.distinctUntilChanged()
 
     suspend fun exportSnapshot(): CoachPreferencesSnapshot {
         val prefs = context.sidelineDataStore.data.first()
@@ -150,7 +160,10 @@ class CoachPreferencesRepository(private val context: Context) {
             windAxis = WindVectorAxis.entries.firstOrNull { it.name == prefs[Keys.STADIUM_WIND_AXIS] } ?: WindVectorAxis.HEAD_OR_TAIL,
             isPostseasonRules = prefs[Keys.POSTSEASON_OT_RULES] ?: false,
             accelClockRunoff = AcceleratedClockRunoff.entries.firstOrNull { it.name == prefs[Keys.ACCEL_CLOCK_RUNOFF] } ?: AcceleratedClockRunoff.OFF,
-            ltpoAdaptive120Hz = prefs[Keys.LTPO_ADAPTIVE_120HZ] ?: true
+            ltpoAdaptive120Hz = prefs[Keys.LTPO_ADAPTIVE_120HZ] ?: true,
+            googleSheetWorkbookUrl = prefs[Keys.GOOGLE_SHEET_WORKBOOK_URL]
+                ?.takeIf { it.isNotBlank() }
+                ?: "https://docs.google.com/spreadsheets/d/1vCyTJLC_o0TSHcE-Mrp7CRHXvUk3Zhz-onqA4t1GqR0/edit"
         )
     }
 
@@ -169,6 +182,7 @@ class CoachPreferencesRepository(private val context: Context) {
             prefs[Keys.POSTSEASON_OT_RULES] = snapshot.isPostseasonRules
             prefs[Keys.ACCEL_CLOCK_RUNOFF] = snapshot.accelClockRunoff.name
             prefs[Keys.LTPO_ADAPTIVE_120HZ] = snapshot.ltpoAdaptive120Hz
+            prefs[Keys.GOOGLE_SHEET_WORKBOOK_URL] = snapshot.googleSheetWorkbookUrl
             prefs[Keys.WAVE1_PREMADE_DATA_PURGED] = true
         }
     }
@@ -250,5 +264,13 @@ class CoachPreferencesRepository(private val context: Context) {
 
     suspend fun setLastMaddenTab(tabName: String) {
         context.sidelineDataStore.edit { it[Keys.LAST_MADDEN_TAB] = tabName }
+    }
+
+    suspend fun setLastCareerTab(tabName: String) {
+        context.sidelineDataStore.edit { it[Keys.LAST_CAREER_TAB] = tabName }
+    }
+
+    suspend fun setGoogleSheetWorkbookUrl(url: String) {
+        context.sidelineDataStore.edit { it[Keys.GOOGLE_SHEET_WORKBOOK_URL] = url.trim() }
     }
 }

@@ -379,4 +379,109 @@ class SidelineIqEnginesTest {
             simulatedRetainedWorkingSetBytesOverride = 6L * 1024L * 1024L
         )
     }
+
+    @Test
+    fun careerVaultAndSpreadsheetEngine_computesRecordsPasserRatingsAndCsvRoundTrip() {
+        val engine = com.sidelineiq.app.domain.career.CareerSpreadsheetEngine
+        val campaigns = listOf(
+            com.sidelineiq.app.data.local.entity.GamingCampaignEntity(
+                id = 1L,
+                campaignTitle = "Buckeyes Dynasty",
+                gameName = "CFB 27",
+                linkedSidelineGameName = "CFB_27",
+                teamOrCharacterName = "Ohio State",
+                currentSeasonYear = 2028,
+                statusLabel = "ACTIVE"
+            ),
+            com.sidelineiq.app.data.local.entity.GamingCampaignEntity(
+                id = 2L,
+                campaignTitle = "Birds CFM",
+                gameName = "Madden 27",
+                linkedSidelineGameName = "MADDEN_27",
+                teamOrCharacterName = "Eagles",
+                currentSeasonYear = 2027,
+                statusLabel = "ONLINE LEAGUE"
+            )
+        )
+        val seasons = listOf(
+            com.sidelineiq.app.data.local.entity.DynastySeasonRecordEntity(
+                id = 10L,
+                campaignId = 1L,
+                seasonYear = 2027,
+                teamName = "Ohio State",
+                wins = 15,
+                losses = 1,
+                confWins = 9,
+                confLosses = 0,
+                pointsFor = 560,
+                pointsAgainst = 210,
+                postseasonResult = "Won CFP National Title",
+                wonChampionship = true
+            ),
+            com.sidelineiq.app.data.local.entity.DynastySeasonRecordEntity(
+                id = 11L,
+                campaignId = 2L,
+                seasonYear = 2027,
+                teamName = "Eagles",
+                wins = 13,
+                losses = 4,
+                pointsFor = 445,
+                pointsAgainst = 310,
+                postseasonResult = "NFC Championship",
+                wonChampionship = false
+            )
+        )
+        val stats = listOf(
+            com.sidelineiq.app.data.local.entity.PlayerStatLineEntity(
+                id = 20L,
+                campaignId = 1L,
+                seasonYear = 2027,
+                scopeLabel = "Season",
+                playerName = "Julian Sayin",
+                position = "QB",
+                gamesPlayed = 16,
+                passCompletions = 310,
+                passAttempts = 430,
+                passYards = 4250,
+                passTouchdowns = 42,
+                interceptionsThrown = 6,
+                honorsOrNotes = "Heisman Trophy, 1st Team All-American"
+            )
+        )
+
+        val summary = engine.summarizeCareerVault(campaigns, seasons, stats)
+        assertEquals(2, summary.totalCampaigns)
+        assertEquals(28, summary.allTimeWins)
+        assertEquals(5, summary.allTimeLosses)
+        assertEquals(1, summary.totalChampionships)
+        assertTrue(summary.careerWinPct > 84.0)
+
+        val nflRtg = engine.computeNflPasserRating(310, 430, 4250, 42, 6)
+        val cfbEff = engine.computeCfbPassEfficiency(310, 430, 4250, 42, 6)
+        assertTrue(nflRtg > 125.0)
+        assertTrue(cfbEff > 180.0)
+        assertEquals(125, engine.parseSacksInputToTenths("12.5"))
+        assertEquals("12.5", engine.formatSacksTenths(125))
+
+        val statsGrid = engine.buildSpreadsheetGrid(
+            tab = com.sidelineiq.app.domain.career.SpreadsheetWorkbookTab.PLAYER_GAME_STATS,
+            campaigns = campaigns,
+            seasons = seasons,
+            stats = stats,
+            recruits = emptyList(),
+            nilValuations = emptyList(),
+            contracts = emptyList(),
+            draftProspects = emptyList(),
+            customRows = emptyList(),
+            activeCustomSheetName = "Custom"
+        )
+        val csv = engine.encodeToCsv(statsGrid)
+        val tsv = engine.encodeToTsv(statsGrid, includeHeaders = false)
+        assertTrue(csv.contains("\"Heisman Trophy, 1st Team All-American\"") || csv.contains("Heisman Trophy"))
+        assertTrue(tsv.contains("Julian Sayin\tQB"))
+
+        val parsedCsv = engine.parseCsv(csv)
+        assertEquals(2, parsedCsv.size) // Header row + 1 stat row
+        assertEquals("Julian Sayin", parsedCsv[1][3])
+    }
 }

@@ -7,6 +7,7 @@ import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 import com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager
 import com.sidelineiq.app.data.local.SidelineIqDatabase
 import com.sidelineiq.app.data.ocr.Android18PhotoPickerCompat
+import com.sidelineiq.app.data.repository.CareerVaultRepository
 import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.DynastyRepository
 import com.sidelineiq.app.data.repository.GameDayRepository
@@ -42,6 +43,14 @@ class SidelineAppContainer(context: Application) {
             dynastyDao = database.dynastyDao(),
             franchiseDao = database.franchiseDao(),
             syncAuditDao = database.syncAuditDao()
+        )
+    }
+    val careerVaultRepository: CareerVaultRepository by lazy {
+        CareerVaultRepository(
+            careerVaultDao = database.careerVaultDao(),
+            gameDayDao = database.gameDayDao(),
+            dynastyDao = database.dynastyDao(),
+            franchiseDao = database.franchiseDao()
         )
     }
     val backupManager: SidelineDatabaseBackupManager by lazy {

@@ -13,3 +13,6 @@ object CfbDynastyHubRoute
 
 @Serializable
 object MaddenFranchiseHubRoute
+
+@Serializable
+object CareerVaultRoute

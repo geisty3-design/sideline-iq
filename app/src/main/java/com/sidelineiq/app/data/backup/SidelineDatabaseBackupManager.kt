@@ -8,14 +8,18 @@ import com.sidelineiq.app.BuildConfig
 import com.sidelineiq.app.data.local.SidelineIqDatabase
 import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
 import com.sidelineiq.app.data.local.entity.CoachProgramEntity
+import com.sidelineiq.app.data.local.entity.CustomSpreadsheetRowEntity
 import com.sidelineiq.app.data.local.entity.DynastyBudgetEntity
+import com.sidelineiq.app.data.local.entity.DynastySeasonRecordEntity
 import com.sidelineiq.app.data.local.entity.GameSessionEntity
+import com.sidelineiq.app.data.local.entity.GamingCampaignEntity
 import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.NilValuationEntity
 import com.sidelineiq.app.data.local.entity.OcrCaptureAuditEntity
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
+import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
 import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
 import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.CoachPreferencesSnapshot
@@ -30,8 +34,8 @@ import java.util.Locale
 
 @Serializable
 data class SidelineFullBackupPayload(
-    val backupFormatVersion: Int = 1,
-    val roomDatabaseVersion: Int = 2,
+    val backupFormatVersion: Int = 2,
+    val roomDatabaseVersion: Int = 3,
     val exportedFromWave: Int = BuildConfig.CURRENT_WAVE,
     val exportedAtEpochMs: Long = System.currentTimeMillis(),
     val preferences: CoachPreferencesSnapshot = CoachPreferencesSnapshot(),
@@ -45,12 +49,16 @@ data class SidelineFullBackupPayload(
     val maddenContracts: List<MaddenPlayerContractEntity> = emptyList(),
     val maddenDraftProspects: List<MaddenDraftProspectEntity> = emptyList(),
     val webhookCursors: List<WebhookSyncCursorEntity> = emptyList(),
-    val ocrAudits: List<OcrCaptureAuditEntity> = emptyList()
+    val ocrAudits: List<OcrCaptureAuditEntity> = emptyList(),
+    val gamingCampaigns: List<GamingCampaignEntity> = emptyList(),
+    val dynastySeasonRecords: List<DynastySeasonRecordEntity> = emptyList(),
+    val playerStatLines: List<PlayerStatLineEntity> = emptyList(),
+    val customSpreadsheetRows: List<CustomSpreadsheetRowEntity> = emptyList()
 )
 
 /**
- * [W004.7] Full Room database + DataStore JSON backup/restore via Android 18 ACTION_CREATE_DOCUMENT /
- * ACTION_OPEN_DOCUMENT with explicit URI permission grant flags (zero implicit URI grants under API 38).
+ * Full 15-table Room database + DataStore JSON backup/restore + CSV Spreadsheet document intents
+ * via Android 18 ACTION_CREATE_DOCUMENT / ACTION_OPEN_DOCUMENT with explicit URI permission grant flags.
  */
 class SidelineDatabaseBackupManager(
     private val context: Context,
@@ -69,9 +77,11 @@ class SidelineDatabaseBackupManager(
             return "sideline-iq-wave%03d-%s.json".format(BuildConfig.CURRENT_WAVE, stamp)
         }
 
-        /**
-         * Builds an Android 18 compliant ACTION_CREATE_DOCUMENT intent with explicit read/write URI grant flags.
-         */
+        fun defaultCsvFileName(sheetSlug: String, nowMs: Long = System.currentTimeMillis()): String {
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date(nowMs))
+            return "sideline-iq-%s-%s.csv".format(sheetSlug.lowercase(Locale.US), stamp)
+        }
+
         fun buildCreateBackupDocumentIntent(suggestedFileName: String = defaultBackupFileName()): Intent =
             Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
@@ -80,13 +90,26 @@ class SidelineDatabaseBackupManager(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             }
 
-        /**
-         * Builds an Android 18 compliant ACTION_OPEN_DOCUMENT intent with explicit read URI grant flag.
-         */
         fun buildOpenBackupDocumentIntent(): Intent =
             Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
                 type = "application/json"
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+
+        fun buildCreateCsvDocumentIntent(suggestedFileName: String): Intent =
+            Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "text/csv"
+                putExtra(Intent.EXTRA_TITLE, suggestedFileName)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            }
+
+        fun buildOpenCsvDocumentIntent(): Intent =
+            Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/csv", "text/comma-separated-values", "text/plain"))
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
@@ -102,6 +125,7 @@ class SidelineDatabaseBackupManager(
         val dyn = database.dynastyDao()
         val fran = database.franchiseDao()
         val audit = database.syncAuditDao()
+        val vault = database.careerVaultDao()
 
         SidelineFullBackupPayload(
             preferences = prefsRepo.exportSnapshot(),
@@ -115,7 +139,11 @@ class SidelineDatabaseBackupManager(
             maddenContracts = fran.getAllContracts(),
             maddenDraftProspects = fran.getAllDraftProspects(),
             webhookCursors = audit.getAllWebhookCursors(),
-            ocrAudits = audit.getAllOcrAudits()
+            ocrAudits = audit.getAllOcrAudits(),
+            gamingCampaigns = vault.getAllCampaigns(),
+            dynastySeasonRecords = vault.getAllSeasonRecords(),
+            playerStatLines = vault.getAllPlayerStats(),
+            customSpreadsheetRows = vault.getAllCustomSheetRows()
         )
     }
 
@@ -129,23 +157,33 @@ class SidelineDatabaseBackupManager(
             stream.bufferedWriter(Charsets.UTF_8).use { writer ->
                 writer.write(rawJson)
             }
-            payload.programs.size +
-                payload.gameSessions.size +
-                payload.playCallLogs.size +
-                payload.playbookCounters.size +
-                payload.cfbRecruits.size +
-                payload.maddenContracts.size +
-                payload.maddenDraftProspects.size
+            countPayloadRecords(payload)
+        }
+    }
+
+    suspend fun writeRawCsvToDocumentUri(targetUri: Uri, csvContent: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val stream = context.contentResolver.openOutputStream(targetUri, "wt")
+                ?: context.contentResolver.openOutputStream(targetUri)
+                ?: error("Unable to open CSV output stream")
+            stream.bufferedWriter(Charsets.UTF_8).use { writer ->
+                writer.write(csvContent)
+            }
+        }
+    }
+
+    suspend fun readRawTextFromDocumentUri(sourceUri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(sourceUri)
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+                ?: error("Unable to read CSV file from selected Android 18 URI")
         }
     }
 
     suspend fun restoreFromDocumentUri(sourceUri: Uri): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
-            val rawJson = context.contentResolver.openInputStream(sourceUri)
-                ?.bufferedReader(Charsets.UTF_8)
-                ?.use { it.readText() }
-                ?: error("Unable to read backup JSON from selected Android 18 document URI")
-
+            val rawJson = readRawTextFromDocumentUri(sourceUri).getOrThrow()
             val payload = decodePayloadFromJson(rawJson)
             restorePayload(payload)
         }
@@ -156,8 +194,8 @@ class SidelineDatabaseBackupManager(
         val dyn = database.dynastyDao()
         val fran = database.franchiseDao()
         val audit = database.syncAuditDao()
+        val vault = database.careerVaultDao()
 
-        // Restore in strict parent -> child foreign-key order inside an atomic SQLite WAL transaction
         database.withTransaction {
             database.clearAllTables()
             if (payload.programs.isNotEmpty()) gd.insertAllPrograms(payload.programs)
@@ -171,15 +209,26 @@ class SidelineDatabaseBackupManager(
             if (payload.maddenDraftProspects.isNotEmpty()) fran.insertDraftProspects(payload.maddenDraftProspects)
             if (payload.webhookCursors.isNotEmpty()) audit.insertAllWebhookCursors(payload.webhookCursors)
             if (payload.ocrAudits.isNotEmpty()) audit.insertAllOcrAudits(payload.ocrAudits)
+            if (payload.gamingCampaigns.isNotEmpty()) vault.insertAllCampaigns(payload.gamingCampaigns)
+            if (payload.dynastySeasonRecords.isNotEmpty()) vault.insertAllSeasonRecords(payload.dynastySeasonRecords)
+            if (payload.playerStatLines.isNotEmpty()) vault.insertAllPlayerStats(payload.playerStatLines)
+            if (payload.customSpreadsheetRows.isNotEmpty()) vault.insertAllCustomSheetRows(payload.customSpreadsheetRows)
         }
         prefsRepo.restoreSnapshot(payload.preferences)
 
+        countPayloadRecords(payload)
+    }
+
+    private fun countPayloadRecords(payload: SidelineFullBackupPayload): Int =
         payload.programs.size +
             payload.gameSessions.size +
             payload.playCallLogs.size +
             payload.playbookCounters.size +
             payload.cfbRecruits.size +
             payload.maddenContracts.size +
-            payload.maddenDraftProspects.size
-    }
+            payload.maddenDraftProspects.size +
+            payload.gamingCampaigns.size +
+            payload.dynastySeasonRecords.size +
+            payload.playerStatLines.size +
+            payload.customSpreadsheetRows.size
 }

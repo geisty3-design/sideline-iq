@@ -1,7 +1,12 @@
 package com.sidelineiq.app
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -31,10 +36,14 @@ import com.sidelineiq.app.core.designsystem.rememberIsTheaterDarkRoom
 import com.sidelineiq.app.core.designsystem.rememberLtpoFramePacingController
 import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.navigation.CareerVaultRoute
 import com.sidelineiq.app.core.navigation.CfbDynastyHubRoute
 import com.sidelineiq.app.core.navigation.GameDayRoute
 import com.sidelineiq.app.core.navigation.MaddenFranchiseHubRoute
 import com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager
+import com.sidelineiq.app.feature.career.CareerVaultBottomThumbDeck
+import com.sidelineiq.app.feature.career.CareerVaultTopReadOnlyHud
+import com.sidelineiq.app.feature.career.CareerVaultViewModel
 import com.sidelineiq.app.feature.cfb27.CfbDynastyBottomThumbDeck
 import com.sidelineiq.app.feature.cfb27.CfbDynastyTopReadOnlyHud
 import com.sidelineiq.app.feature.cfb27.CfbDynastyViewModel
@@ -120,6 +129,13 @@ fun SidelineIqRootApp(
     val maddenVm: MaddenFranchiseViewModel = viewModel(
         factory = MaddenFranchiseViewModel.factory(container.prefsRepository, container.franchiseRepository)
     )
+    val careerVm: CareerVaultViewModel = viewModel(
+        factory = CareerVaultViewModel.factory(
+            prefsRepo = container.prefsRepository,
+            careerRepo = container.careerVaultRepository,
+            gameDayRepo = container.gameDayRepository
+        )
+    )
     val ocrVm: TvOcrViewModel = viewModel(
         factory = TvOcrViewModel.factory(
             prefsRepo = container.prefsRepository,
@@ -137,10 +153,10 @@ fun SidelineIqRootApp(
     val gameDayState by gameDayVm.uiState.collectAsStateWithLifecycle()
     val cfbState by cfbVm.uiState.collectAsStateWithLifecycle()
     val maddenState by maddenVm.uiState.collectAsStateWithLifecycle()
+    val careerState by careerVm.uiState.collectAsStateWithLifecycle()
     val ocrState by ocrVm.uiState.collectAsStateWithLifecycle()
     val waveState by waveUpdaterVm.uiState.collectAsStateWithLifecycle()
 
-    // [W005.4] Pixel 10 Pro XL LTPO 10Hz-120Hz Adaptive Frame-Pacing Controller
     val victoryPulseActive = gameDayState.clockBurnPlan?.canKneelOutImmediately == true
     val (ltpoTelemetry, notifyThumbTouch) = rememberLtpoFramePacingController(
         adaptiveEnabled = ltpoAdaptive120Hz,
@@ -151,6 +167,7 @@ fun SidelineIqRootApp(
     var showWaveUpdaterSheet by rememberSaveable { mutableStateOf(false) }
     var hasAutoPromptedThisSession by rememberSaveable { mutableStateOf(false) }
     var backupStatusBanner by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingCsvImportSheetName by rememberSaveable { mutableStateOf("Imported CSV Sheet") }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -160,7 +177,7 @@ fun SidelineIqRootApp(
             scope.launch {
                 container.backupManager.exportToDocumentUri(uri)
                     .onSuccess { count ->
-                        backupStatusBanner = "Exported full JSON backup ($count total records across 11 tables)."
+                        backupStatusBanner = "Exported full JSON backup ($count total records across 15 tables)."
                     }
                     .onFailure { err ->
                         backupStatusBanner = "Backup export failed: ${err.message}"
@@ -186,6 +203,41 @@ fun SidelineIqRootApp(
         }
     }
 
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri != null) {
+            val csvText = careerVm.buildCurrentCsvText()
+            scope.launch {
+                container.backupManager.writeRawCsvToDocumentUri(uri, csvText)
+                    .onSuccess {
+                        careerVm.postBanner("Exported '${careerState.activeGrid.sheetTitle}' (.csv) for Google Sheets / Excel!")
+                    }
+                    .onFailure { err ->
+                        careerVm.postBanner("CSV export failed: ${err.message}")
+                    }
+            }
+        }
+    }
+
+    val importCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+        if (uri != null) {
+            scope.launch {
+                container.backupManager.readRawTextFromDocumentUri(uri)
+                    .onSuccess { rawCsv ->
+                        careerVm.importCsvIntoCustomSheet(pendingCsvImportSheetName, rawCsv)
+                    }
+                    .onFailure { err ->
+                        careerVm.postBanner("CSV import failed: ${err.message}")
+                    }
+            }
+        }
+    }
+
     LaunchedEffect(waveState.stage) {
         if (waveState.stage == OtaStage.READY_TO_INSTALL && !hasAutoPromptedThisSession) {
             hasAutoPromptedThisSession = true
@@ -204,27 +256,48 @@ fun SidelineIqRootApp(
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRouteName = backStackEntry?.destination?.route.orEmpty()
-    val activeSection = if (currentRouteName.contains("GameDayRoute") || currentRouteName.isEmpty()) {
-        BottomNavSection.GAME_DAY
-    } else {
-        BottomNavSection.PROGRAM_OFFICE
+    val activeSection = when {
+        currentRouteName.contains("CareerVaultRoute") -> BottomNavSection.STATS_AND_SHEETS
+        currentRouteName.contains("GameDayRoute") || currentRouteName.isEmpty() -> BottomNavSection.GAME_DAY
+        else -> BottomNavSection.PROGRAM_OFFICE
     }
 
-    LaunchedEffect(activeGame) {
-        if (activeSection == BottomNavSection.PROGRAM_OFFICE) {
-            if (activeGame == GameTitle.CFB_27) {
-                navController.navigate(CfbDynastyHubRoute) {
-                    popUpTo<GameDayRoute> { saveState = true }
+    fun navigateToSection(section: BottomNavSection) {
+        when (section) {
+            BottomNavSection.GAME_DAY -> {
+                navController.navigate(GameDayRoute) {
+                    popUpTo<GameDayRoute> { inclusive = false }
                     launchSingleTop = true
-                    restoreState = true
                 }
-            } else {
-                navController.navigate(MaddenFranchiseHubRoute) {
+            }
+            BottomNavSection.PROGRAM_OFFICE -> {
+                if (activeGame == GameTitle.CFB_27) {
+                    navController.navigate(CfbDynastyHubRoute) {
+                        popUpTo<GameDayRoute> { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                } else {
+                    navController.navigate(MaddenFranchiseHubRoute) {
+                        popUpTo<GameDayRoute> { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+            BottomNavSection.STATS_AND_SHEETS -> {
+                navController.navigate(CareerVaultRoute) {
                     popUpTo<GameDayRoute> { saveState = true }
                     launchSingleTop = true
                     restoreState = true
                 }
             }
+        }
+    }
+
+    LaunchedEffect(activeGame) {
+        if (activeSection == BottomNavSection.PROGRAM_OFFICE) {
+            navigateToSection(BottomNavSection.PROGRAM_OFFICE)
         }
     }
 
@@ -244,15 +317,7 @@ fun SidelineIqRootApp(
                     activeGame = activeGame,
                     activeSection = BottomNavSection.GAME_DAY,
                     onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
-                    onSelectSection = { section ->
-                        if (section == BottomNavSection.PROGRAM_OFFICE) {
-                            if (activeGame == GameTitle.CFB_27) {
-                                navController.navigate(CfbDynastyHubRoute) { launchSingleTop = true }
-                            } else {
-                                navController.navigate(MaddenFranchiseHubRoute) { launchSingleTop = true }
-                            }
-                        }
-                    },
+                    onSelectSection = ::navigateToSection,
                     onOpenTvOcr = { showTvOcrSheet = true },
                     waveBadgeLabel = wavePillText,
                     ltpoBadgeLabel = ltpoTelemetry.modeBadge,
@@ -299,14 +364,7 @@ fun SidelineIqRootApp(
                     activeGame = activeGame,
                     activeSection = BottomNavSection.PROGRAM_OFFICE,
                     onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
-                    onSelectSection = { section ->
-                        if (section == BottomNavSection.GAME_DAY) {
-                            navController.navigate(GameDayRoute) {
-                                popUpTo<GameDayRoute> { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        }
-                    },
+                    onSelectSection = ::navigateToSection,
                     onOpenTvOcr = { showTvOcrSheet = true },
                     waveBadgeLabel = wavePillText,
                     ltpoBadgeLabel = ltpoTelemetry.modeBadge,
@@ -339,14 +397,7 @@ fun SidelineIqRootApp(
                     activeGame = activeGame,
                     activeSection = BottomNavSection.PROGRAM_OFFICE,
                     onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
-                    onSelectSection = { section ->
-                        if (section == BottomNavSection.GAME_DAY) {
-                            navController.navigate(GameDayRoute) {
-                                popUpTo<GameDayRoute> { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        }
-                    },
+                    onSelectSection = ::navigateToSection,
                     onOpenTvOcr = { showTvOcrSheet = true },
                     waveBadgeLabel = wavePillText,
                     ltpoBadgeLabel = ltpoTelemetry.modeBadge,
@@ -368,6 +419,75 @@ fun SidelineIqRootApp(
                             onSaveWebhookConfig = maddenVm::saveWebhookEndpoint,
                             onPullLiveWebhook = maddenVm::triggerLiveWebhookSync,
                             onImportRawJson = maddenVm::importPastedRawJson
+                        )
+                    }
+                )
+            }
+
+            composable<CareerVaultRoute> {
+                ThumbZoneScaffold(
+                    activeGame = activeGame,
+                    activeSection = BottomNavSection.STATS_AND_SHEETS,
+                    onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
+                    onSelectSection = ::navigateToSection,
+                    onOpenTvOcr = { showTvOcrSheet = true },
+                    waveBadgeLabel = wavePillText,
+                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
+                    onThumbTouchActivity = notifyThumbTouch,
+                    hasWaveUpdateReady = hasUpdateReady,
+                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
+                    topReadOnlyHud = { CareerVaultTopReadOnlyHud(state = careerState) },
+                    bottomThumbDeck = {
+                        CareerVaultBottomThumbDeck(
+                            state = careerState,
+                            onSelectTab = careerVm::selectTab,
+                            onSelectStatusFilter = careerVm::selectStatusFilter,
+                            onSelectStatFilter = careerVm::selectStatFilter,
+                            onSelectWorkbookTab = careerVm::selectWorkbookTab,
+                            onSelectCustomSheetName = careerVm::selectCustomSheetName,
+                            onSaveCampaign = careerVm::saveCampaign,
+                            onActivateCampaignOnSideline = careerVm::activateCampaignOnSideline,
+                            onDeleteCampaign = careerVm::deleteCampaign,
+                            onSaveSeasonRecord = careerVm::saveSeasonRecord,
+                            onDeleteSeasonRecord = careerVm::deleteSeasonRecord,
+                            onSavePlayerStatLine = careerVm::savePlayerStatLine,
+                            onQuickBumpStat = careerVm::quickBumpPlayerStat,
+                            onDeletePlayerStatLine = careerVm::deletePlayerStatLine,
+                            onSaveCustomSheetRow = careerVm::saveCustomSpreadsheetRow,
+                            onDeleteCustomSheetRow = careerVm::deleteCustomSpreadsheetRow,
+                            onExportActiveCsv = {
+                                val fileName = SidelineDatabaseBackupManager.defaultCsvFileName(
+                                    careerState.selectedWorkbookTab.slug
+                                )
+                                exportCsvLauncher.launch(
+                                    SidelineDatabaseBackupManager.buildCreateCsvDocumentIntent(fileName)
+                                )
+                            },
+                            onImportCustomCsv = { targetSheet ->
+                                pendingCsvImportSheetName = targetSheet
+                                importCsvLauncher.launch(
+                                    SidelineDatabaseBackupManager.buildOpenCsvDocumentIntent()
+                                )
+                            },
+                            onCopyTsvToClipboard = { includeHeaders ->
+                                val tsv = careerVm.buildCurrentTsvText(includeHeaders = includeHeaders)
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("Sideline IQ Sheet TSV", tsv))
+                                careerVm.postBanner(
+                                    "Copied ${careerState.activeGrid.rows.size} TSV rows to clipboard — paste into Google Sheets ${if (includeHeaders) "A1" else "A2"}!"
+                                )
+                            },
+                            onOpenGoogleSheet = { sheetUrl ->
+                                runCatching {
+                                    val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(sheetUrl)).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                    context.startActivity(openIntent)
+                                }.onFailure { err ->
+                                    careerVm.postBanner("Could not open Google Sheet URL: ${err.message}")
+                                }
+                            },
+                            onSaveGoogleSheetUrl = careerVm::saveGoogleSheetUrl
                         )
                     }
                 )

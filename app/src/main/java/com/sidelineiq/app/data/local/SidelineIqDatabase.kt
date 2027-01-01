@@ -7,28 +7,34 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.sidelineiq.app.data.local.dao.CareerVaultDao
 import com.sidelineiq.app.data.local.dao.DynastyDao
 import com.sidelineiq.app.data.local.dao.FranchiseDao
 import com.sidelineiq.app.data.local.dao.GameDayDao
 import com.sidelineiq.app.data.local.dao.SyncAuditDao
 import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
 import com.sidelineiq.app.data.local.entity.CoachProgramEntity
+import com.sidelineiq.app.data.local.entity.CustomSpreadsheetRowEntity
 import com.sidelineiq.app.data.local.entity.DynastyBudgetEntity
+import com.sidelineiq.app.data.local.entity.DynastySeasonRecordEntity
 import com.sidelineiq.app.data.local.entity.GameSessionEntity
+import com.sidelineiq.app.data.local.entity.GamingCampaignEntity
 import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.NilValuationEntity
 import com.sidelineiq.app.data.local.entity.OcrCaptureAuditEntity
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
+import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
 import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
 
 /**
- * Clean-slate Room database — ZERO premade teams, recruits, contracts, or fake scores.
- * Upgraded in Wave 004:
- * - [W004.1] Lossless MIGRATION_1_2 adding composite index (sessionId, down, fieldZone) on play_call_logs
- * - [W004.2] Explicit SQLite Write-Ahead Logging (JournalMode.WRITE_AHEAD_LOGGING)
- * - [W004.3] Canonical Room schema JSON export enabled (schemas/com.sidelineiq.app.data.local.SidelineIqDatabase/)
+ * Clean-slate Room WAL database — ZERO premade teams, recruits, contracts, stats, or fake scores.
+ * Upgraded to v3 with lossless MIGRATION_2_3 adding:
+ * - gaming_campaigns (Overall Gaming & Dynasty Master List)
+ * - dynasty_season_records (Year-by-Year Season W-L & Trophy Ledger)
+ * - player_stat_lines (Passing, Rushing, Receiving, Defense & Kicking Stat Tracker)
+ * - custom_spreadsheet_rows (Freeform In-App Spreadsheet Studio + CSV Import/Export)
  */
 @Database(
     entities = [
@@ -42,9 +48,13 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
         MaddenPlayerContractEntity::class,
         MaddenDraftProspectEntity::class,
         WebhookSyncCursorEntity::class,
-        OcrCaptureAuditEntity::class
+        OcrCaptureAuditEntity::class,
+        GamingCampaignEntity::class,
+        DynastySeasonRecordEntity::class,
+        PlayerStatLineEntity::class,
+        CustomSpreadsheetRowEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(SidelineConverters::class)
@@ -54,15 +64,122 @@ abstract class SidelineIqDatabase : RoomDatabase() {
     abstract fun dynastyDao(): DynastyDao
     abstract fun franchiseDao(): FranchiseDao
     abstract fun syncAuditDao(): SyncAuditDao
+    abstract fun careerVaultDao(): CareerVaultDao
 
     companion object {
         const val COMPOSITE_SITUATIONAL_INDEX_SQL: String =
             "CREATE INDEX IF NOT EXISTS `index_play_call_logs_sessionId_down_fieldZone` ON `play_call_logs` (`sessionId`, `down`, `fieldZone`)"
 
-        // [W004.1] Non-destructive migration so phones upgrading from Wave 001 -> Wave 004 keep 100% of user data
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(COMPOSITE_SITUATIONAL_INDEX_SQL)
+            }
+        }
+
+        // Lossless v2 -> v3 migration adding Gaming Campaigns, Season Ledger, Player Stats, and Custom Spreadsheets
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `gaming_campaigns` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `campaignTitle` TEXT NOT NULL,
+                        `gameName` TEXT NOT NULL,
+                        `linkedSidelineGameName` TEXT NOT NULL,
+                        `teamOrCharacterName` TEXT NOT NULL,
+                        `coachOrHandleName` TEXT NOT NULL,
+                        `currentSeasonYear` INTEGER NOT NULL,
+                        `statusLabel` TEXT NOT NULL,
+                        `difficultyOrSliders` TEXT NOT NULL,
+                        `careerNotesAndGoals` TEXT NOT NULL,
+                        `createdAtEpochMs` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_gaming_campaigns_statusLabel` ON `gaming_campaigns` (`statusLabel`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_gaming_campaigns_createdAtEpochMs` ON `gaming_campaigns` (`createdAtEpochMs`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `dynasty_season_records` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `campaignId` INTEGER NOT NULL,
+                        `seasonYear` INTEGER NOT NULL,
+                        `teamName` TEXT NOT NULL,
+                        `wins` INTEGER NOT NULL,
+                        `losses` INTEGER NOT NULL,
+                        `ties` INTEGER NOT NULL,
+                        `confWins` INTEGER NOT NULL,
+                        `confLosses` INTEGER NOT NULL,
+                        `pointsFor` INTEGER NOT NULL,
+                        `pointsAgainst` INTEGER NOT NULL,
+                        `postseasonResult` TEXT NOT NULL,
+                        `wonChampionship` INTEGER NOT NULL,
+                        `recruitingOrDraftRank` TEXT NOT NULL,
+                        `awardOrStorylineNotes` TEXT NOT NULL,
+                        FOREIGN KEY(`campaignId`) REFERENCES `gaming_campaigns`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dynasty_season_records_campaignId` ON `dynasty_season_records` (`campaignId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_dynasty_season_records_campaignId_seasonYear` ON `dynasty_season_records` (`campaignId`, `seasonYear`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `player_stat_lines` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `campaignId` INTEGER,
+                        `campaignTag` TEXT NOT NULL,
+                        `seasonYear` INTEGER NOT NULL,
+                        `scopeLabel` TEXT NOT NULL,
+                        `playerName` TEXT NOT NULL,
+                        `position` TEXT NOT NULL,
+                        `classOrAgeLabel` TEXT NOT NULL,
+                        `gamesPlayed` INTEGER NOT NULL,
+                        `passCompletions` INTEGER NOT NULL,
+                        `passAttempts` INTEGER NOT NULL,
+                        `passYards` INTEGER NOT NULL,
+                        `passTouchdowns` INTEGER NOT NULL,
+                        `interceptionsThrown` INTEGER NOT NULL,
+                        `rushAttempts` INTEGER NOT NULL,
+                        `rushYards` INTEGER NOT NULL,
+                        `rushTouchdowns` INTEGER NOT NULL,
+                        `receptions` INTEGER NOT NULL,
+                        `receivingYards` INTEGER NOT NULL,
+                        `receivingTouchdowns` INTEGER NOT NULL,
+                        `totalTackles` INTEGER NOT NULL,
+                        `tacklesForLoss` INTEGER NOT NULL,
+                        `sacksTenths` INTEGER NOT NULL,
+                        `defensiveInterceptions` INTEGER NOT NULL,
+                        `forcedFumbles` INTEGER NOT NULL,
+                        `fieldGoalsMade` INTEGER NOT NULL,
+                        `fieldGoalsAttempted` INTEGER NOT NULL,
+                        `honorsOrNotes` TEXT NOT NULL,
+                        FOREIGN KEY(`campaignId`) REFERENCES `gaming_campaigns`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_player_stat_lines_campaignId` ON `player_stat_lines` (`campaignId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_player_stat_lines_seasonYear` ON `player_stat_lines` (`seasonYear`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `custom_spreadsheet_rows` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `sheetName` TEXT NOT NULL,
+                        `colA` TEXT NOT NULL,
+                        `colB` TEXT NOT NULL,
+                        `colC` TEXT NOT NULL,
+                        `colD` TEXT NOT NULL,
+                        `colE` TEXT NOT NULL,
+                        `colF` TEXT NOT NULL,
+                        `isHeaderRow` INTEGER NOT NULL,
+                        `rowOrder` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_spreadsheet_rows_sheetName` ON `custom_spreadsheet_rows` (`sheetName`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_custom_spreadsheet_rows_sheetName_rowOrder` ON `custom_spreadsheet_rows` (`sheetName`, `rowOrder`)")
             }
         }
 
@@ -72,9 +189,8 @@ abstract class SidelineIqDatabase : RoomDatabase() {
                 SidelineIqDatabase::class.java,
                 "sideline_iq_v1.db"
             )
-                // [W004.2] Explicit SQLite WAL for lock-free concurrent 5x TV OCR writes and Top 40% HUD reads
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

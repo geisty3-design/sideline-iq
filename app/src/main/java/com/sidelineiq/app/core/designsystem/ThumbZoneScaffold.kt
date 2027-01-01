@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.SportsFootball
+import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -54,7 +55,8 @@ import com.sidelineiq.app.core.model.GameTitle
 
 enum class BottomNavSection {
     GAME_DAY,
-    PROGRAM_OFFICE
+    PROGRAM_OFFICE,
+    STATS_AND_SHEETS
 }
 
 /**
@@ -260,26 +262,40 @@ fun ThumbZoneScaffold(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         val tabs = if (ergonomics.leftHandedGrip) {
-                            listOf(BottomNavSection.PROGRAM_OFFICE, BottomNavSection.GAME_DAY)
+                            listOf(
+                                BottomNavSection.STATS_AND_SHEETS,
+                                BottomNavSection.PROGRAM_OFFICE,
+                                BottomNavSection.GAME_DAY
+                            )
                         } else {
-                            listOf(BottomNavSection.GAME_DAY, BottomNavSection.PROGRAM_OFFICE)
+                            listOf(
+                                BottomNavSection.GAME_DAY,
+                                BottomNavSection.PROGRAM_OFFICE,
+                                BottomNavSection.STATS_AND_SHEETS
+                            )
                         }
                         tabs.forEach { section ->
-                            val isGameDay = section == BottomNavSection.GAME_DAY
+                            val tabLabel = when (section) {
+                                BottomNavSection.GAME_DAY -> "Sideline"
+                                BottomNavSection.PROGRAM_OFFICE ->
+                                    if (activeGame == GameTitle.CFB_27) "Dynasty" else "Office"
+                                BottomNavSection.STATS_AND_SHEETS -> "Stats/Sheets"
+                            }
+                            val tabIcon = when (section) {
+                                BottomNavSection.GAME_DAY -> Icons.Default.SportsFootball
+                                BottomNavSection.PROGRAM_OFFICE -> Icons.Default.Leaderboard
+                                BottomNavSection.STATS_AND_SHEETS -> Icons.Default.TableChart
+                            }
                             ThumbNavTab(
                                 modifier = Modifier.weight(1f),
-                                label = if (isGameDay) {
-                                    "Live Sideline"
-                                } else {
-                                    if (activeGame == GameTitle.CFB_27) "Dynasty & NIL" else "Front Office"
-                                },
+                                label = tabLabel,
                                 selected = activeSection == section,
                                 icon = {
                                     Icon(
-                                        if (isGameDay) Icons.Default.SportsFootball else Icons.Default.Leaderboard,
+                                        imageVector = tabIcon,
                                         contentDescription = null
                                     )
                                 },
@@ -313,13 +329,14 @@ private fun ThumbNavTab(
             containerColor = if (selected) MaterialTheme.colorScheme.primary else OledTrueBlack,
             contentColor = if (selected) Color.Black else MaterialTheme.colorScheme.onSurface
         ),
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp)
     ) {
         icon()
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
