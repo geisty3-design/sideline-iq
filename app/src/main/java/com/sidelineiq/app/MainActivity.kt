@@ -20,8 +20,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.sidelineiq.app.core.designsystem.BottomNavSection
+import com.sidelineiq.app.core.designsystem.SidelineErgonomicsConfig
 import com.sidelineiq.app.core.designsystem.SidelineIqTheme
 import com.sidelineiq.app.core.designsystem.ThumbZoneScaffold
+import com.sidelineiq.app.core.designsystem.rememberIsTheaterDarkRoom
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.navigation.CfbDynastyHubRoute
 import com.sidelineiq.app.core.navigation.GameDayRoute
@@ -40,6 +42,7 @@ import com.sidelineiq.app.feature.tvocr.TvOcrViewModel
 import com.sidelineiq.app.feature.updater.OtaStage
 import com.sidelineiq.app.feature.updater.WaveUpdateBottomSheet
 import com.sidelineiq.app.feature.updater.WaveUpdateViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -63,18 +66,29 @@ class MainActivity : ComponentActivity() {
 fun SidelineIqRootApp(container: SidelineAppContainer) {
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
+
     val activeGame by container.prefsRepository.activeGameFlow.collectAsStateWithLifecycle(
         initialValue = GameTitle.CFB_27
     )
+    val leftHandedGrip by container.prefsRepository.leftHandedGripFlow.collectAsStateWithLifecycle(
+        initialValue = false
+    )
+    val rapidSnap64Dp by container.prefsRepository.rapidSnap64DpModeFlow.collectAsStateWithLifecycle(
+        initialValue = false
+    )
+    val autoTheaterDimming by container.prefsRepository.autoTheaterDimmingFlow.collectAsStateWithLifecycle(
+        initialValue = true
+    )
+    val isTheaterDarkRoom by rememberIsTheaterDarkRoom(enabled = autoTheaterDimming)
 
     val gameDayVm: GameDayViewModel = viewModel(
         factory = GameDayViewModel.factory(container.prefsRepository, container.gameDayRepository)
     )
     val cfbVm: CfbDynastyViewModel = viewModel(
-        factory = CfbDynastyViewModel.factory(container.dynastyRepository)
+        factory = CfbDynastyViewModel.factory(container.prefsRepository, container.dynastyRepository)
     )
     val maddenVm: MaddenFranchiseViewModel = viewModel(
-        factory = MaddenFranchiseViewModel.factory(container.franchiseRepository)
+        factory = MaddenFranchiseViewModel.factory(container.prefsRepository, container.franchiseRepository)
     )
     val ocrVm: TvOcrViewModel = viewModel(
         factory = TvOcrViewModel.factory(
@@ -100,7 +114,6 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
     var showWaveUpdaterSheet by rememberSaveable { mutableStateOf(false) }
     var hasAutoPromptedThisSession by rememberSaveable { mutableStateOf(false) }
 
-    // Automatically present 1-tap Install sheet when a new GitHub Wave APK finishes background staging
     LaunchedEffect(waveState.stage) {
         if (waveState.stage == OtaStage.READY_TO_INSTALL && !hasAutoPromptedThisSession) {
             hasAutoPromptedThisSession = true
@@ -142,7 +155,13 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
         }
     }
 
-    SidelineIqTheme(activeGame = activeGame) {
+    val ergonomics = SidelineErgonomicsConfig(
+        leftHandedGrip = leftHandedGrip,
+        rapidSnap64Dp = rapidSnap64Dp,
+        theaterDimmed = isTheaterDarkRoom
+    )
+
+    SidelineIqTheme(activeGame = activeGame, ergonomics = ergonomics) {
         NavHost(
             navController = navController,
             startDestination = GameDayRoute
@@ -170,12 +189,18 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                         GameDayBottomThumbDeck(
                             state = gameDayState,
                             onSelectTab = gameDayVm::selectTab,
+                            onSaveProgramAndMatchup = gameDayVm::saveProgramAndMatchup,
+                            onAddPlaybookCounter = gameDayVm::addCustomPlaybookCounter,
+                            onDeletePlaybookCounter = gameDayVm::deletePlaybookCounter,
+                            onDeletePlayLog = gameDayVm::deletePlayLog,
                             onStepDistance = gameDayVm::stepYardsToGain,
                             onStepYardLine = gameDayVm::stepFieldPosition,
                             onCycleDown = gameDayVm::cycleDown,
+                            onCycleQuarter = gameDayVm::cycleQuarter,
                             onCycleHash = gameDayVm::cycleHash,
                             onStepScore = gameDayVm::stepScore,
                             onStepClock = gameDayVm::stepClockSeconds,
+                            onStepMyTimeouts = gameDayVm::stepMyTimeouts,
                             onStepOppTimeouts = gameDayVm::stepOppTimeouts,
                             onSelectShell = gameDayVm::selectShell,
                             onQuickLogPlay = gameDayVm::quickLogPlay,
@@ -193,7 +218,7 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                     onSelectSection = { section ->
                         if (section == BottomNavSection.GAME_DAY) {
                             navController.navigate(GameDayRoute) {
-                                popUpTo(GameDayRoute) { inclusive = false }
+                                popUpTo<GameDayRoute> { inclusive = false }
                                 launchSingleTop = true
                             }
                         }
@@ -208,11 +233,16 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                             state = cfbState,
                             onSelectTab = cfbVm::selectTab,
                             onSelectStageFilter = cfbVm::selectStageFilter,
+                            onSaveBudget = cfbVm::saveDynastyBudget,
                             onStepBudgetBucket = cfbVm::stepBudgetBucket,
+                            onAddNilPlayer = cfbVm::addNilPlayer,
                             onStepNilOffer = cfbVm::stepNilOffer,
+                            onDeleteNilPlayer = cfbVm::deleteNilPlayer,
+                            onAddRecruit = cfbVm::addRecruit,
                             onStepRecruitStage = cfbVm::stepRecruitStage,
                             onStepRecruitHours = cfbVm::stepRecruitHours,
-                            onToggleMaddenTag = cfbVm::toggleMaddenDraftTag
+                            onToggleMaddenTag = cfbVm::toggleMaddenDraftTag,
+                            onDeleteRecruit = cfbVm::deleteRecruit
                         )
                     }
                 )
@@ -226,7 +256,7 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                     onSelectSection = { section ->
                         if (section == BottomNavSection.GAME_DAY) {
                             navController.navigate(GameDayRoute) {
-                                popUpTo(GameDayRoute) { inclusive = false }
+                                popUpTo<GameDayRoute> { inclusive = false }
                                 launchSingleTop = true
                             }
                         }
@@ -240,10 +270,16 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                         MaddenFranchiseBottomThumbDeck(
                             state = maddenState,
                             onSelectTab = maddenVm::selectTab,
+                            onSaveBaseCap = maddenVm::saveBaseCapSpace,
+                            onAddContract = maddenVm::addContract,
                             onSelectCapMove = maddenVm::selectCapMove,
+                            onDeleteContract = maddenVm::deleteContract,
+                            onAddDraftProspect = maddenVm::addDraftProspect,
+                            onDeleteDraftProspect = maddenVm::deleteDraftProspect,
                             onImportCfbStorylines = maddenVm::importGraduatingCfbStorylines,
+                            onSaveWebhookConfig = maddenVm::saveWebhookEndpoint,
                             onPullLiveWebhook = maddenVm::triggerLiveWebhookSync,
-                            onSimulateWebhookPayload = maddenVm::simulateSampleCompanionWebhookPayload
+                            onImportRawJson = maddenVm::importPastedRawJson
                         )
                     }
                 )
@@ -260,6 +296,7 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                 onImageCaptured = ocrVm::processCameraXCapture,
                 onPhotoPicked = { uri -> ocrVm.processPhotoPickerUri(ctx, uri) },
                 onStepRowMetric = ocrVm::stepStagedRowMetric,
+                onEditRowText = ocrVm::editStagedRowText,
                 onCommitStagedRows = {
                     ocrVm.commitStagedRowsToRoom { showTvOcrSheet = false }
                 }
@@ -269,8 +306,21 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
         if (showWaveUpdaterSheet) {
             WaveUpdateBottomSheet(
                 state = waveState,
+                leftHandedGrip = leftHandedGrip,
+                rapidSnap64Dp = rapidSnap64Dp,
+                autoTheaterDimming = autoTheaterDimming,
                 onDismiss = { showWaveUpdaterSheet = false },
                 onToggleAutoUpdate = waveUpdaterVm::setAutoUpdateEnabled,
+                onToggleLeftHandedGrip = { scope.launch { container.prefsRepository.setLeftHandedGrip(it) } },
+                onToggleRapidSnap64Dp = { scope.launch { container.prefsRepository.setRapidSnap64DpMode(it) } },
+                onToggleAutoTheaterDimming = { scope.launch { container.prefsRepository.setAutoTheaterDimming(it) } },
+                onWipeAllLocalData = {
+                    scope.launch(Dispatchers.IO) {
+                        container.database.clearAllTables()
+                        container.prefsRepository.setMaddenBaseCapMillions(0.0)
+                    }
+                    showWaveUpdaterSheet = false
+                },
                 onCheckNow = { waveUpdaterVm.checkForWaveUpdate(autoDownloadIfNewer = false) },
                 onDownloadAndInstall = { waveUpdaterVm.downloadAndStageUpdate(autoPromptInstall = true) },
                 onInstallReadyApk = waveUpdaterVm::triggerInstallStagedApk,

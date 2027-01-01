@@ -58,6 +58,7 @@ import com.sidelineiq.app.core.designsystem.HudMutedText
 import com.sidelineiq.app.core.designsystem.OledTrueBlack
 import com.sidelineiq.app.core.designsystem.SidelineCard
 import com.sidelineiq.app.core.designsystem.SidelineCardBorder
+import com.sidelineiq.app.core.designsystem.SidelineTextField
 import com.sidelineiq.app.core.designsystem.TacticalAmber
 import com.sidelineiq.app.core.model.OcrScreenTarget
 
@@ -70,6 +71,7 @@ fun TvOcrBottomSheet(
     onImageCaptured: (ImageProxy) -> Unit,
     onPhotoPicked: (android.net.Uri) -> Unit,
     onStepRowMetric: (Int, Int, Int) -> Unit,
+    onEditRowText: (Int, String, String) -> Unit = { _, _, _ -> },
     onCommitStagedRows: () -> Unit
 ) {
     val context = LocalContext.current
@@ -334,10 +336,20 @@ fun TvOcrBottomSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "${row.positionOrTag} • ${row.primaryLabel}",
-                                style = MaterialTheme.typography.titleMedium
-                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SidelineTextField(
+                                    value = row.primaryLabel,
+                                    onValueChange = { onEditRowText(idx, it, row.positionOrTag) },
+                                    label = "Name / Team",
+                                    modifier = Modifier.weight(1.6f)
+                                )
+                                SidelineTextField(
+                                    value = row.positionOrTag,
+                                    onValueChange = { onEditRowText(idx, row.primaryLabel, it) },
+                                    label = "Pos",
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                            }
                             Text(
                                 text = "Metric A: ${row.numericMetricA}  |  Metric B: ${row.numericMetricB}  (${row.rawNotes})",
                                 style = MaterialTheme.typography.labelSmall,

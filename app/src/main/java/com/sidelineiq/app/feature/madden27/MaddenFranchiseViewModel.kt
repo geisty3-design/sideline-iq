@@ -4,15 +4,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.sidelineiq.app.core.model.CapActionType
+import com.sidelineiq.app.core.model.MaddenDevTrait
 import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
+import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.MaddenFranchiseRepository
 import com.sidelineiq.app.domain.madden27.MaddenCapAndDraftEngines
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -26,9 +29,9 @@ enum class MaddenOfficeDeckTab(val label: String) {
 data class MaddenFranchiseUiState(
     val selectedTab: MaddenOfficeDeckTab = MaddenOfficeDeckTab.CAP_STRATEGIST,
     val contracts: List<MaddenPlayerContractEntity> = emptyList(),
-    val baseCapSpaceMillions: Double = 24.5,
+    val baseCapSpaceMillions: Double = 0.0,
     val projectedCapSavingsMillions: Double = 0.0,
-    val effectiveCapSpaceMillions: Double = 24.5,
+    val effectiveCapSpaceMillions: Double = 0.0,
     val regressionCliffCount: Int = 0,
     val draftProspects: List<MaddenDraftProspectEntity> = emptyList(),
     val linkedCfbStorylinesCount: Int = 0,
@@ -37,22 +40,32 @@ data class MaddenFranchiseUiState(
 )
 
 class MaddenFranchiseViewModel(
+    private val prefsRepo: CoachPreferencesRepository,
     private val franchiseRepo: MaddenFranchiseRepository
 ) : ViewModel() {
 
     private val selectedTabFlow = MutableStateFlow(MaddenOfficeDeckTab.CAP_STRATEGIST)
     private val bannerFlow = MutableStateFlow<String?>(null)
 
+    init {
+        // [W001.6] Restore persisted Madden sub-tab
+        viewModelScope.launch {
+            val saved = prefsRepo.lastMaddenTabFlow.first()
+            MaddenOfficeDeckTab.entries.firstOrNull { it.name == saved }?.let {
+                selectedTabFlow.value = it
+            }
+        }
+    }
+
     val uiState: StateFlow<MaddenFranchiseUiState> = combine(
         selectedTabFlow,
+        prefsRepo.maddenBaseCapMillionsFlow,
         franchiseRepo.contractsFlow,
         franchiseRepo.draftBoardFlow,
-        franchiseRepo.webhookCursorFlow,
-        bannerFlow
-    ) { tab, contracts, prospects, cursor, banner ->
+        combine(franchiseRepo.webhookCursorFlow, bannerFlow) { cur, ban -> cur to ban }
+    ) { tab, baseSpace, contracts, prospects, (cursor, banner) ->
         val sims = contracts.map { MaddenCapAndDraftEngines.simulateCapMove(it) }
         val totalSavings = ((sims.sumOf { it.netCurrentYearSavingsMillions } * 10.0).roundToInt()) / 10.0
-        val baseSpace = 24.5
         val effectiveSpace = (((baseSpace + totalSavings) * 10.0).roundToInt()) / 10.0
         val cliffs = sims.count { it.isRegressionCliffAlert }
         val cfbLinked = prospects.count { it.linkedCfbRecruitId != null }
@@ -77,22 +90,96 @@ class MaddenFranchiseViewModel(
 
     fun selectTab(tab: MaddenOfficeDeckTab) {
         selectedTabFlow.value = tab
+        viewModelScope.launch { prefsRepo.setLastMaddenTab(tab.name) }
+    }
+
+    fun saveBaseCapSpace(capMillions: Double) {
+        viewModelScope.launch { prefsRepo.setMaddenBaseCapMillions(capMillions) }
+    }
+
+    fun addContract(
+        fullName: String,
+        position: String,
+        depthOrder: Int,
+        age: Int,
+        overall: Int,
+        devTrait: MaddenDevTrait,
+        yearsLeft: Int,
+        baseSalaryM: Double,
+        proratedBonusM: Double,
+        deadCapM: Double
+    ) {
+        viewModelScope.launch {
+            franchiseRepo.addCustomContract(
+                fullName = fullName,
+                position = position,
+                depthOrder = depthOrder,
+                age = age,
+                overallRating = overall,
+                devTrait = devTrait,
+                yearsLeft = yearsLeft,
+                baseSalaryMillions = baseSalaryM,
+                proratedBonusMillions = proratedBonusM,
+                deadCapPenaltyMillions = deadCapM
+            )
+        }
     }
 
     fun selectCapMove(contract: MaddenPlayerContractEntity, action: CapActionType) {
+        viewModelScope.launch { franchiseRepo.setPlannedCapAction(contract, action) }
+    }
+
+    fun deleteContract(contract: MaddenPlayerContractEntity) {
+        viewModelScope.launch { franchiseRepo.deleteContract(contract) }
+    }
+
+    fun addDraftProspect(
+        fullName: String,
+        college: String,
+        position: String,
+        archetype: String,
+        projectedRound: Int,
+        boardRank: Int,
+        fortyDash: Double,
+        combineScore: Int,
+        letterGrade: String,
+        notes: String
+    ) {
         viewModelScope.launch {
-            franchiseRepo.setPlannedCapAction(contract, action)
+            franchiseRepo.addCustomDraftProspect(
+                fullName = fullName,
+                college = college,
+                position = position,
+                archetype = archetype,
+                projectedRound = projectedRound,
+                boardRank = boardRank,
+                fortyDash = fortyDash,
+                combineScore = combineScore,
+                letterGrade = letterGrade,
+                notes = notes
+            )
         }
+    }
+
+    fun deleteDraftProspect(prospect: MaddenDraftProspectEntity) {
+        viewModelScope.launch { franchiseRepo.deleteDraftProspect(prospect) }
     }
 
     fun importGraduatingCfbStorylines() {
         viewModelScope.launch {
             val count = franchiseRepo.syncGraduatingCfbStorylinesIntoDraftBoard()
             bannerFlow.value = if (count > 0) {
-                "Imported $count graduating CFB 27 storyline player(s) onto your Madden 27 Draft Board!"
+                "Imported $count tagged CFB 27 player(s) onto your Draft Board!"
             } else {
-                "All tagged CFB 27 Dynasty graduates are already linked on your Draft Board."
+                "Tag recruits in your CFB 27 Recruiting Board first to import storylines."
             }
+        }
+    }
+
+    fun saveWebhookEndpoint(url: String, leagueId: String) {
+        viewModelScope.launch {
+            franchiseRepo.saveWebhookConfig(url, leagueId)
+            bannerFlow.value = "Saved Webhook endpoint."
         }
     }
 
@@ -102,55 +189,21 @@ class MaddenFranchiseViewModel(
         }
     }
 
-    fun simulateSampleCompanionWebhookPayload() {
-        val sampleJson = """
-            {
-              "leagueId": "EAGLES_FRANCHISE_2027",
-              "exportedAtEpochMs": ${System.currentTimeMillis()},
-              "rosterInfoList": [
-                {
-                  "rosterId": 9001,
-                  "firstName": "Saquon",
-                  "lastName": "Barkley",
-                  "position": "HB",
-                  "age": 30,
-                  "playerBestOvr": 95,
-                  "devTrait": 3,
-                  "contractYearsLeft": 2,
-                  "contractSalary": 26000000,
-                  "contractBonus": 8400000,
-                  "capReleasePenalty": 8400000,
-                  "depthChartOrder": 1
-                },
-                {
-                  "rosterId": 9002,
-                  "firstName": "Quinyon",
-                  "lastName": "Mitchell",
-                  "position": "CB",
-                  "age": 25,
-                  "playerBestOvr": 91,
-                  "devTrait": 2,
-                  "contractYearsLeft": 2,
-                  "contractSalary": 5200000,
-                  "contractBonus": 3800000,
-                  "capReleasePenalty": 3800000,
-                  "depthChartOrder": 1
-                }
-              ]
-            }
-        """.trimIndent()
+    fun importPastedRawJson(rawJson: String) {
         viewModelScope.launch {
-            bannerFlow.value = franchiseRepo.pullFromCompanionWebhook(overrideRawJson = sampleJson)
+            bannerFlow.value = franchiseRepo.pullFromCompanionWebhook(overrideRawJson = rawJson)
         }
     }
 
     companion object {
-        fun factory(franchiseRepo: MaddenFranchiseRepository): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return MaddenFranchiseViewModel(franchiseRepo) as T
-                }
+        fun factory(
+            prefsRepo: CoachPreferencesRepository,
+            franchiseRepo: MaddenFranchiseRepository
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return MaddenFranchiseViewModel(prefsRepo, franchiseRepo) as T
             }
+        }
     }
 }

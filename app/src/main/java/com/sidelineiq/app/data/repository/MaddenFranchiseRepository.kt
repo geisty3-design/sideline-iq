@@ -2,10 +2,12 @@ package com.sidelineiq.app.data.repository
 
 import com.sidelineiq.app.core.model.CapActionType
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.model.MaddenDevTrait
 import com.sidelineiq.app.data.local.dao.DynastyDao
 import com.sidelineiq.app.data.local.dao.FranchiseDao
 import com.sidelineiq.app.data.local.dao.GameDayDao
 import com.sidelineiq.app.data.local.dao.SyncAuditDao
+import com.sidelineiq.app.data.local.entity.CoachProgramEntity
 import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
@@ -39,20 +41,102 @@ class MaddenFranchiseRepository(
         if (prog == null) flowOf(null) else syncAuditDao.observeWebhookCursor(prog.id)
     }
 
+    private suspend fun ensureMaddenProgramId(): Long {
+        val existing = gameDayDao.getActiveProgramOnce(GameTitle.MADDEN_27)
+        if (existing != null) return existing.id
+        return gameDayDao.upsertProgram(
+            CoachProgramEntity(
+                gameTitle = GameTitle.MADDEN_27,
+                teamName = "My Franchise Team",
+                seasonYear = 2027,
+                weekNumber = 1,
+                conferenceOrDivision = "",
+                offensivePlaybook = "",
+                defensivePlaybook = ""
+            )
+        )
+    }
+
+    suspend fun addCustomContract(
+        fullName: String,
+        position: String,
+        depthOrder: Int,
+        age: Int,
+        overallRating: Int,
+        devTrait: MaddenDevTrait,
+        yearsLeft: Int,
+        baseSalaryMillions: Double,
+        proratedBonusMillions: Double,
+        deadCapPenaltyMillions: Double
+    ) {
+        val progId = ensureMaddenProgramId()
+        franchiseDao.upsertContract(
+            MaddenPlayerContractEntity(
+                programId = progId,
+                fullName = fullName.trim().ifBlank { "Player" },
+                position = position.trim().uppercase().ifBlank { "POS" },
+                depthOrder = depthOrder.coerceIn(1, 6),
+                age = age.coerceIn(19, 46),
+                overallRating = overallRating.coerceIn(40, 99),
+                devTrait = devTrait,
+                contractYearsLeft = yearsLeft.coerceIn(1, 7),
+                baseSalaryMillions = baseSalaryMillions.coerceAtLeast(0.0),
+                proratedBonusMillions = proratedBonusMillions.coerceAtLeast(0.0),
+                totalPenaltyDeadCapMillions = deadCapPenaltyMillions.coerceAtLeast(0.0),
+                plannedCapAction = CapActionType.KEEP
+            )
+        )
+    }
+
     suspend fun setPlannedCapAction(contract: MaddenPlayerContractEntity, action: CapActionType) {
         franchiseDao.updateContract(contract.copy(plannedCapAction = action))
     }
 
-    /**
-     * Bridges all tagged CFB 27 graduating storylines into the Madden 27 Draft Board without duplicating linked IDs.
-     */
+    suspend fun deleteContract(contract: MaddenPlayerContractEntity) {
+        franchiseDao.deleteContract(contract)
+    }
+
+    suspend fun addCustomDraftProspect(
+        fullName: String,
+        college: String,
+        position: String,
+        archetype: String,
+        projectedRound: Int,
+        boardRank: Int,
+        fortyDash: Double,
+        combineScore: Int,
+        letterGrade: String,
+        notes: String
+    ) {
+        val progId = ensureMaddenProgramId()
+        franchiseDao.upsertDraftProspect(
+            MaddenDraftProspectEntity(
+                programId = progId,
+                fullName = fullName.trim().ifBlank { "Prospect" },
+                college = college.trim().ifBlank { "College" },
+                position = position.trim().uppercase().ifBlank { "POS" },
+                archetype = archetype.trim().ifBlank { "Archetype" },
+                projectedRound = projectedRound.coerceIn(1, 7),
+                customBoardRank = boardRank.coerceAtLeast(1),
+                fortyYardDashSeconds = fortyDash.coerceIn(4.10, 6.00),
+                combineGradeScore = combineScore.coerceIn(50, 99),
+                scoutingLetterGrade = letterGrade.trim().ifBlank { "B" },
+                cfbStorylineNotes = notes.trim().ifBlank { null }
+            )
+        )
+    }
+
+    suspend fun deleteDraftProspect(prospect: MaddenDraftProspectEntity) {
+        franchiseDao.deleteDraftProspect(prospect)
+    }
+
     suspend fun syncGraduatingCfbStorylinesIntoDraftBoard(): Int {
-        val maddenProgram = gameDayDao.getActiveProgramOnce(GameTitle.MADDEN_27) ?: return 0
+        val maddenProgramId = ensureMaddenProgramId()
         val cfbProgram = gameDayDao.getActiveProgramOnce(GameTitle.CFB_27)
         val cfbSchool = cfbProgram?.teamName ?: "CFB 27 Dynasty"
 
         val taggedGraduates = dynastyDao.observeGraduatingStorylinePlayers().first()
-        val existingProspects = franchiseDao.observeDraftBoard(maddenProgram.id).first()
+        val existingProspects = franchiseDao.observeDraftBoard(maddenProgramId).first()
         val alreadyLinkedCfbIds = existingProspects.mapNotNull { it.linkedCfbRecruitId }.toSet()
 
         var nextRank = (existingProspects.maxOfOrNull { it.customBoardRank } ?: 0) + 1
@@ -60,7 +144,7 @@ class MaddenFranchiseRepository(
             .filter { it.id !in alreadyLinkedCfbIds }
             .map { recruit ->
                 MaddenCapAndDraftEngines.bridgeCfbGraduateToMaddenProspect(
-                    maddenProgramId = maddenProgram.id,
+                    maddenProgramId = maddenProgramId,
                     cfbRecruit = recruit,
                     cfbSchoolName = cfbSchool,
                     nextBoardRank = nextRank++
@@ -73,19 +157,34 @@ class MaddenFranchiseRepository(
         return newBridged.size
     }
 
-    /**
-     * Pulls the latest Madden NFL 27 Companion App Franchise Data Export from the configured Firebase Cloud Function
-     * webhook (or ingests a sample/staged JSON payload when testing offline) and executes an idempotent Room upsert.
-     */
-    suspend fun pullFromCompanionWebhook(overrideRawJson: String? = null): String {
-        val maddenProgram = gameDayDao.getActiveProgramOnce(GameTitle.MADDEN_27)
-            ?: return "No active Madden 27 Franchise profile."
-        val cursor = syncAuditDao.observeWebhookCursor(maddenProgram.id).first()
-        val url = cursor?.firebaseWebhookUrl
-            ?: "https://us-east1-sideline-iq-sync.cloudfunctions.net/madden27ExportWebhook"
-        val leagueId = cursor?.franchiseLeagueId ?: "EAGLES_FRANCHISE_2027"
+    suspend fun saveWebhookConfig(webhookUrl: String, leagueId: String) {
+        val progId = ensureMaddenProgramId()
+        val existing = syncAuditDao.observeWebhookCursor(progId).first()
+        syncAuditDao.upsertWebhookCursor(
+            WebhookSyncCursorEntity(
+                id = existing?.id ?: 0L,
+                programId = progId,
+                firebaseWebhookUrl = webhookUrl.trim(),
+                franchiseLeagueId = leagueId.trim(),
+                lastSyncEpochMs = existing?.lastSyncEpochMs ?: 0L,
+                lastExportSha256 = existing?.lastExportSha256.orEmpty(),
+                lastUpsertedRosterCount = existing?.lastUpsertedRosterCount ?: 0,
+                syncStatusMessage = "Webhook URL saved for League ${leagueId.trim()}"
+            )
+        )
+    }
 
-        val pullOutcome = if (overrideRawJson != null) {
+    suspend fun pullFromCompanionWebhook(overrideRawJson: String? = null): String {
+        val progId = ensureMaddenProgramId()
+        val cursor = syncAuditDao.observeWebhookCursor(progId).first()
+        val url = cursor?.firebaseWebhookUrl.orEmpty()
+        val leagueId = cursor?.franchiseLeagueId.orEmpty()
+
+        if (overrideRawJson.isNullOrBlank() && url.isBlank()) {
+            return "Enter your Firebase Cloud Function Webhook URL first (or paste raw Companion JSON)."
+        }
+
+        val pullOutcome = if (!overrideRawJson.isNullOrBlank()) {
             runCatching { webhookClient.parseRawJsonExport(overrideRawJson) }
         } else {
             webhookClient.fetchLatestExport(url, leagueId)
@@ -93,16 +192,13 @@ class MaddenFranchiseRepository(
 
         return pullOutcome.fold(
             onSuccess = { res ->
-                if (cursor?.lastExportSha256 == res.payloadSha256) {
-                    return@fold "Already up-to-date (SHA ${res.payloadSha256.take(8)})."
-                }
-                val mappedEntities = res.payload.rosterInfoList.map { it.toRoomEntity(maddenProgram.id) }
+                val mappedEntities = res.payload.rosterInfoList.map { it.toRoomEntity(progId) }
                 franchiseDao.upsertFromCompanionWebhook(mappedEntities)
-                val msg = "Synced ${mappedEntities.size} Madden 27 contracts (SHA ${res.payloadSha256.take(8)})"
+                val msg = "Imported ${mappedEntities.size} contracts from your Madden 27 export"
                 syncAuditDao.upsertWebhookCursor(
                     WebhookSyncCursorEntity(
                         id = cursor?.id ?: 0L,
-                        programId = maddenProgram.id,
+                        programId = progId,
                         firebaseWebhookUrl = url,
                         franchiseLeagueId = res.payload.leagueId.ifBlank { leagueId },
                         lastSyncEpochMs = System.currentTimeMillis(),
@@ -114,25 +210,13 @@ class MaddenFranchiseRepository(
                 msg
             },
             onFailure = { err ->
-                val msg = "Webhook offline/standby (${err.message ?: "check URL"}) • Local Room cache active"
-                syncAuditDao.upsertWebhookCursor(
-                    WebhookSyncCursorEntity(
-                        id = cursor?.id ?: 0L,
-                        programId = maddenProgram.id,
-                        firebaseWebhookUrl = url,
-                        franchiseLeagueId = leagueId,
-                        lastSyncEpochMs = cursor?.lastSyncEpochMs ?: System.currentTimeMillis(),
-                        lastExportSha256 = cursor?.lastExportSha256.orEmpty(),
-                        lastUpsertedRosterCount = cursor?.lastUpsertedRosterCount ?: 0,
-                        syncStatusMessage = msg
-                    )
-                )
-                msg
+                "Sync error: ${err.message ?: "Check URL or JSON format"}"
             }
         )
     }
 
-    suspend fun upsertOcrContracts(programId: Long, contracts: List<MaddenPlayerContractEntity>) {
-        franchiseDao.insertContracts(contracts.map { it.copy(programId = programId) })
+    suspend fun upsertOcrContracts(contracts: List<MaddenPlayerContractEntity>) {
+        val progId = ensureMaddenProgramId()
+        franchiseDao.insertContracts(contracts.map { it.copy(programId = progId) })
     }
 }

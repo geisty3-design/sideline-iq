@@ -1,6 +1,7 @@
 package com.sidelineiq.app.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -25,8 +26,8 @@ interface DynastyDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertNilValuation(valuation: NilValuationEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertNilValuations(valuations: List<NilValuationEntity>)
+    @Delete
+    suspend fun deleteNilValuation(valuation: NilValuationEntity)
 
     @Query("SELECT * FROM cfb_recruits WHERE programId = :programId ORDER BY starRating DESC, leadMarginPoints ASC")
     fun observeRecruits(programId: Long): Flow<List<CfbRecruitEntity>>
@@ -42,4 +43,7 @@ interface DynastyDao {
 
     @Update
     suspend fun updateRecruit(recruit: CfbRecruitEntity)
+
+    @Delete
+    suspend fun deleteRecruit(recruit: CfbRecruitEntity)
 }

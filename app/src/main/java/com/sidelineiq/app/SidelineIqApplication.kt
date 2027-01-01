@@ -4,7 +4,6 @@ import android.app.Application
 import android.os.StrictMode
 import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 import com.sidelineiq.app.data.local.SidelineIqDatabase
-import com.sidelineiq.app.data.local.SidelineSeedInitializer
 import com.sidelineiq.app.data.ocr.Android18PhotoPickerCompat
 import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.DynastyRepository
@@ -56,15 +55,15 @@ class SidelineIqApplication : Application() {
         container = SidelineAppContainer(this)
         configureAndroid18DebugStrictMode()
 
+        // One-time clean-slate purge removing any Wave 000 premade sample rows while preserving user data across Waves 002..100
         applicationScope.launch {
-            SidelineSeedInitializer.ensureSeeded(container.database)
+            if (container.prefsRepository.shouldPurgeWave0PremadeDataOnce()) {
+                container.database.clearAllTables()
+                container.prefsRepository.markWave0PremadeDataPurged()
+            }
         }
     }
 
-    /**
-     * Responds to Android 18 per-process background soft memory limit notifications so Sideline IQ
-     * stays warm in the Pixel 10 Pro XL's 16 GB RAM without cold reloads between plays.
-     */
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         BitmapLifecycleGuard.onAndroid18TrimMemory(level)
@@ -77,7 +76,6 @@ class SidelineIqApplication : Application() {
             .detectLeakedSqlLiteObjects()
             .penaltyLog()
 
-        // Enable Android 18 (API 38) explicit URI grant detector when running on Android 18 Preview/Stable
         if (Android18PhotoPickerCompat.isAndroid18OrPreview()) {
             runCatching {
                 StrictMode.VmPolicy.Builder::class.java

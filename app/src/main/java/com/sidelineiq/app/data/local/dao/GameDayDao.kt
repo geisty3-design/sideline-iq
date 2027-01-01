@@ -1,6 +1,7 @@
 package com.sidelineiq.app.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -21,11 +22,8 @@ interface GameDayDao {
     @Query("SELECT * FROM coach_programs WHERE gameTitle = :gameTitle AND isActiveProfile = 1 LIMIT 1")
     suspend fun getActiveProgramOnce(gameTitle: GameTitle): CoachProgramEntity?
 
-    @Query("SELECT COUNT(*) FROM coach_programs")
-    suspend fun countPrograms(): Int
-
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertProgram(program: CoachProgramEntity): Long
+    suspend fun upsertProgram(program: CoachProgramEntity): Long
 
     @Query("SELECT * FROM game_sessions WHERE programId = :programId ORDER BY id DESC LIMIT 1")
     fun observeLatestSession(programId: Long): Flow<GameSessionEntity?>
@@ -42,9 +40,15 @@ interface GameDayDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertPlayLog(log: PlayCallLogEntity): Long
 
-    @Query("SELECT * FROM playbook_counter_notes WHERE programId = :programId")
+    @Delete
+    suspend fun deletePlayLog(log: PlayCallLogEntity)
+
+    @Query("SELECT * FROM playbook_counter_notes WHERE programId = :programId ORDER BY historicalWinRatePct DESC")
     fun observePlaybookCounters(programId: Long): Flow<List<PlaybookCounterNoteEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertPlaybookCounters(notes: List<PlaybookCounterNoteEntity>)
+    suspend fun upsertPlaybookCounter(note: PlaybookCounterNoteEntity): Long
+
+    @Delete
+    suspend fun deletePlaybookCounter(note: PlaybookCounterNoteEntity)
 }

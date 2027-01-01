@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.sidelineiq.app.core.model.CoverageShell
+import com.sidelineiq.app.core.model.FieldZone
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.model.HashMark
 import com.sidelineiq.app.core.model.PlayCategory
@@ -11,6 +12,7 @@ import com.sidelineiq.app.core.model.PlayOutcomeTag
 import com.sidelineiq.app.data.local.entity.CoachProgramEntity
 import com.sidelineiq.app.data.local.entity.GameSessionEntity
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
+import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
 import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.GameDayRepository
 import com.sidelineiq.app.domain.gameday.ClockBurnPlan
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -32,7 +35,7 @@ enum class GameDayThumbDeckTab(val label: String) {
     SITUATIONAL_4TH("4th & 2-Pt"),
     CLOCK_MATH("Clock & Kneel"),
     SHELL_TRACKER("Shell & Log"),
-    BREAK_CHECKLIST("Break / W&T")
+    BREAK_CHECKLIST("Setup / W&T")
 }
 
 data class GameDayUiState(
@@ -46,6 +49,7 @@ data class GameDayUiState(
     val twoPointRec: TwoPointDecision? = null,
     val clockBurnPlan: ClockBurnPlan? = null,
     val tendencySnapshot: TendencySnapshot? = null,
+    val customCounters: List<PlaybookCounterNoteEntity> = emptyList(),
     val recentLogs: List<PlayCallLogEntity> = emptyList()
 )
 
@@ -58,6 +62,16 @@ class GameDayViewModel(
     private val selectedTabFlow = MutableStateFlow(GameDayThumbDeckTab.SITUATIONAL_4TH)
     private val selectedShellFlow = MutableStateFlow(CoverageShell.COVER_3_SKY)
     private val selectedCategoryFlow = MutableStateFlow(PlayCategory.DROPBACK_PASS)
+
+    init {
+        // [W001.6] Restore persisted sub-deck tab from DataStore
+        viewModelScope.launch {
+            val saved = prefsRepo.lastGameDayTabFlow.first()
+            GameDayThumbDeckTab.entries.firstOrNull { it.name == saved }?.let {
+                selectedTabFlow.value = it
+            }
+        }
+    }
 
     private val activeProgramFlow = prefsRepo.activeGameFlow.flatMapLatest { game ->
         gameDayRepo.observeActiveProgram(game)
@@ -90,7 +104,8 @@ class GameDayViewModel(
                 program = program,
                 selectedTab = sel.tab,
                 selectedShell = sel.shell,
-                selectedCategory = sel.category
+                selectedCategory = sel.category,
+                customCounters = sel.counters
             )
         } else {
             val scoreDiff = session.myScore - session.oppScore
@@ -103,7 +118,6 @@ class GameDayViewModel(
                 quarter = session.quarter,
                 clockSecondsRemaining = session.clockSecondsRemaining
             )
-            // Assume scoring a 6-pt TD from current state to advise whether next TD needs 2-Pt or PAT
             val twoPtRec = GameDayCoachingEngines.evaluateTwoPointChart(
                 scoreDiffAfterSix = scoreDiff + 6,
                 quarter = session.quarter,
@@ -133,7 +147,8 @@ class GameDayViewModel(
                 twoPointRec = twoPtRec,
                 clockBurnPlan = clockPlan,
                 tendencySnapshot = tendency,
-                recentLogs = logs.take(8)
+                customCounters = sel.counters,
+                recentLogs = logs.take(12)
             )
         }
     }.stateIn(
@@ -144,6 +159,7 @@ class GameDayViewModel(
 
     fun selectTab(tab: GameDayThumbDeckTab) {
         selectedTabFlow.value = tab
+        viewModelScope.launch { prefsRepo.setLastGameDayTab(tab.name) }
     }
 
     fun selectShell(shell: CoverageShell) {
@@ -152,6 +168,87 @@ class GameDayViewModel(
 
     fun selectPlayCategory(category: PlayCategory) {
         selectedCategoryFlow.value = category
+    }
+
+    fun saveProgramAndMatchup(
+        teamName: String,
+        seasonYear: Int,
+        weekNumber: Int,
+        conferenceOrDiv: String,
+        offPlaybook: String,
+        defPlaybook: String,
+        opponentName: String,
+        myScore: Int,
+        oppScore: Int,
+        quarter: Int,
+        clockMinutes: Int,
+        clockSeconds: Int,
+        myTimeouts: Int,
+        oppTimeouts: Int,
+        wearAndTearNote: String,
+        startFreshSession: Boolean
+    ) {
+        val activeGame = uiState.value.activeGame
+        val existingSession = uiState.value.session
+        viewModelScope.launch {
+            val programId = gameDayRepo.ensureOrSaveProgram(
+                gameTitle = activeGame,
+                teamName = teamName,
+                seasonYear = seasonYear,
+                weekNumber = weekNumber,
+                conferenceOrDivision = conferenceOrDiv,
+                offensivePlaybook = offPlaybook,
+                defensivePlaybook = defPlaybook
+            )
+            val totalSeconds = (clockMinutes.coerceIn(0, 15) * 60) + clockSeconds.coerceIn(0, 59)
+            val sessionToSave = GameSessionEntity(
+                id = if (startFreshSession || existingSession == null) 0L else existingSession.id,
+                programId = programId,
+                opponentName = opponentName.trim().ifBlank { "Opponent" },
+                myScore = myScore.coerceAtLeast(0),
+                oppScore = oppScore.coerceAtLeast(0),
+                quarter = quarter.coerceIn(1, 5),
+                clockSecondsRemaining = totalSeconds,
+                myTimeouts = myTimeouts.coerceIn(0, 3),
+                oppTimeouts = oppTimeouts.coerceIn(0, 3),
+                currentDown = existingSession?.currentDown ?: 1,
+                yardsToGain = existingSession?.yardsToGain ?: 10,
+                yardLineFromOwnGoal = existingSession?.yardLineFromOwnGoal ?: 25,
+                currentHash = existingSession?.currentHash ?: HashMark.MIDDLE,
+                wearAndTearSubAlert = wearAndTearNote.trim()
+            )
+            gameDayRepo.startNewOrUpdateSession(sessionToSave)
+        }
+    }
+
+    fun addCustomPlaybookCounter(
+        shell: CoverageShell,
+        zone: FieldZone,
+        formation: String,
+        playName: String,
+        readNote: String,
+        winRatePct: Int
+    ) {
+        val activeGame = uiState.value.activeGame
+        viewModelScope.launch {
+            gameDayRepo.savePlaybookCounter(
+                gameTitle = activeGame,
+                targetShell = shell,
+                preferredZone = zone,
+                formationName = formation,
+                playName = playName,
+                primaryReadAndHotRoute = readNote,
+                winRatePct = winRatePct
+            )
+        }
+    }
+
+    fun deletePlaybookCounter(note: PlaybookCounterNoteEntity) {
+        viewModelScope.launch { gameDayRepo.deletePlaybookCounter(note) }
+    }
+
+    fun deletePlayLog(log: PlayCallLogEntity) {
+        viewModelScope.launch { gameDayRepo.deletePlayLog(log) }
     }
 
     fun stepYardsToGain(delta: Int) {
@@ -177,6 +274,14 @@ class GameDayViewModel(
         val nextDown = if (current.currentDown >= 4) 1 else current.currentDown + 1
         viewModelScope.launch {
             gameDayRepo.updateSession(current.copy(currentDown = nextDown))
+        }
+    }
+
+    fun cycleQuarter() {
+        val current = uiState.value.session ?: return
+        val nextQ = if (current.quarter >= 5) 1 else current.quarter + 1
+        viewModelScope.launch {
+            gameDayRepo.updateSession(current.copy(quarter = nextQ))
         }
     }
 
@@ -210,6 +315,15 @@ class GameDayViewModel(
         }
     }
 
+    fun stepMyTimeouts(delta: Int) {
+        val current = uiState.value.session ?: return
+        viewModelScope.launch {
+            gameDayRepo.updateSession(
+                current.copy(myTimeouts = (current.myTimeouts + delta).coerceIn(0, 3))
+            )
+        }
+    }
+
     fun stepOppTimeouts(delta: Int) {
         val current = uiState.value.session ?: return
         viewModelScope.launch {
@@ -232,25 +346,27 @@ class GameDayViewModel(
         }
     }
 
-    fun quickLogPlay(outcomeTag: PlayOutcomeTag) {
+    fun quickLogPlay(outcomeTag: PlayOutcomeTag, customPlayCallText: String = "", customYards: Int? = null) {
         val state = uiState.value
         val session = state.session ?: return
-        val counterTitle = state.tendencySnapshot?.topCounterConcept?.substringBefore(" (")
-            ?: "${state.selectedCategory.label} Concept"
-        val estimatedYards = when (outcomeTag) {
-            PlayOutcomeTag.WORKED -> session.yardsToGain + 3
+        val conceptName = customPlayCallText.trim().ifBlank {
+            state.tendencySnapshot?.topCounterConcept?.substringBefore(" (")
+                ?: "${state.selectedCategory.label} Concept"
+        }
+        val yards = customYards ?: when (outcomeTag) {
+            PlayOutcomeTag.WORKED -> session.yardsToGain + 2
             PlayOutcomeTag.NEUTRAL -> 2
-            PlayOutcomeTag.BURNED_PRESSURE -> -6
+            PlayOutcomeTag.BURNED_PRESSURE -> -5
             PlayOutcomeTag.BURNED_COVERAGE -> 0
             PlayOutcomeTag.TURNOVER -> -10
         }
         viewModelScope.launch {
             gameDayRepo.logPlayOutcome(
                 session = session,
-                playConcept = counterTitle,
+                playConcept = conceptName,
                 playCategory = state.selectedCategory,
                 opponentShell = state.selectedShell,
-                yardsGained = estimatedYards,
+                yardsGained = yards,
                 outcomeTag = outcomeTag
             )
         }
@@ -260,7 +376,7 @@ class GameDayViewModel(
         val tab: GameDayThumbDeckTab,
         val shell: CoverageShell,
         val category: PlayCategory,
-        val counters: List<com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity>
+        val counters: List<PlaybookCounterNoteEntity>
     )
 
     companion object {

@@ -1,10 +1,14 @@
 package com.sidelineiq.app.data.repository
 
+import com.sidelineiq.app.core.model.FlipRiskLevel
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.model.RecruitActionRecommendation
 import com.sidelineiq.app.core.model.RecruitStage
+import com.sidelineiq.app.core.model.SchoolGrade
 import com.sidelineiq.app.data.local.dao.DynastyDao
 import com.sidelineiq.app.data.local.dao.GameDayDao
 import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
+import com.sidelineiq.app.data.local.entity.CoachProgramEntity
 import com.sidelineiq.app.data.local.entity.DynastyBudgetEntity
 import com.sidelineiq.app.data.local.entity.NilValuationEntity
 import com.sidelineiq.app.domain.cfb27.DynastyAndRecruitingEngines
@@ -32,15 +36,84 @@ class DynastyRepository(
         if (prog == null) flowOf(emptyList()) else dynastyDao.observeRecruits(prog.id)
     }
 
-    val graduatingStorylinesFlow: Flow<List<CfbRecruitEntity>> =
-        dynastyDao.observeGraduatingStorylinePlayers()
+    private suspend fun ensureCfbProgramId(): Long {
+        val existing = gameDayDao.getActiveProgramOnce(GameTitle.CFB_27)
+        if (existing != null) return existing.id
+        return gameDayDao.upsertProgram(
+            CoachProgramEntity(
+                gameTitle = GameTitle.CFB_27,
+                teamName = "My Dynasty Program",
+                seasonYear = 2027,
+                weekNumber = 1,
+                conferenceOrDivision = "",
+                offensivePlaybook = "",
+                defensivePlaybook = ""
+            )
+        )
+    }
+
+    suspend fun createOrUpdateBudget(
+        existingId: Long,
+        seasonYear: Int,
+        totalPoints: Int,
+        staffPts: Int,
+        supportPts: Int,
+        facilitiesPts: Int,
+        equipmentPts: Int,
+        recruitingNilPts: Int,
+        retentionNilPts: Int,
+        staffBuffSummary: String
+    ) {
+        val progId = ensureCfbProgramId()
+        dynastyDao.upsertBudget(
+            DynastyBudgetEntity(
+                id = existingId,
+                programId = progId,
+                seasonYear = seasonYear.coerceIn(2024, 2099),
+                totalDynastyPoints = totalPoints.coerceAtLeast(0),
+                coordinatorStaffPts = staffPts.coerceAtLeast(0),
+                supportStaffBuffPts = supportPts.coerceAtLeast(0),
+                facilitiesTierPts = facilitiesPts.coerceAtLeast(0),
+                equipmentTierPts = equipmentPts.coerceAtLeast(0),
+                recruitingNilPts = recruitingNilPts.coerceAtLeast(0),
+                rosterRetentionNilPts = retentionNilPts.coerceAtLeast(0),
+                activeStaffBuffSummary = staffBuffSummary.trim()
+            )
+        )
+    }
 
     suspend fun updateBudget(budget: DynastyBudgetEntity) {
         dynastyDao.upsertBudget(budget)
     }
 
+    suspend fun addNilValuation(
+        athleteName: String,
+        position: String,
+        isReturningPlayer: Boolean,
+        overallOrStarLabel: String,
+        expectedThousands: Int,
+        offeredThousands: Int
+    ) {
+        val progId = ensureCfbProgramId()
+        val exp = expectedThousands.coerceAtLeast(1)
+        val off = offeredThousands.coerceAtLeast(0)
+        val eval = DynastyAndRecruitingEngines.evaluateNilOffer(position, exp, off)
+        dynastyDao.upsertNilValuation(
+            NilValuationEntity(
+                programId = progId,
+                athleteName = athleteName.trim().ifBlank { "Player" },
+                position = position.trim().uppercase().ifBlank { "ATH" },
+                isReturningPlayer = isReturningPlayer,
+                overallOrStarLabel = overallOrStarLabel.trim(),
+                expectedNilThousands = exp,
+                offeredNilThousands = off,
+                riskLevel = eval.riskLevel
+            )
+        )
+    }
+
     suspend fun updateNilOffer(entity: NilValuationEntity, newOfferedThousands: Int) {
-        val clamped = newOfferedThousands.coerceIn(25, 5_000)
+        val clamped = newOfferedThousands.coerceIn(0, 10_000)
         val eval = DynastyAndRecruitingEngines.evaluateNilOffer(
             position = entity.position,
             expectedNilThousands = entity.expectedNilThousands,
@@ -52,6 +125,57 @@ class DynastyRepository(
                 riskLevel = eval.riskLevel
             )
         )
+    }
+
+    suspend fun deleteNilValuation(entity: NilValuationEntity) {
+        dynastyDao.deleteNilValuation(entity)
+    }
+
+    suspend fun addCustomRecruit(
+        fullName: String,
+        position: String,
+        starRating: Int,
+        archetype: String,
+        stage: RecruitStage,
+        weeklyHours: Int,
+        maxHoursCap: Int,
+        pipelineTier: Int,
+        dealbreakerName: String,
+        myDealbreakerGrade: SchoolGrade,
+        requiredDealbreakerGrade: SchoolGrade,
+        pitchName: String,
+        motivator1: SchoolGrade,
+        motivator2: SchoolGrade,
+        motivator3: SchoolGrade,
+        knownMotivators: Int,
+        rivalSchool: String,
+        leadMarginPts: Int
+    ) {
+        val progId = ensureCfbProgramId()
+        val raw = CfbRecruitEntity(
+            programId = progId,
+            fullName = fullName.trim().ifBlank { "Recruit" },
+            position = position.trim().uppercase().ifBlank { "ATH" },
+            starRating = starRating.coerceIn(1, 5),
+            archetype = archetype.trim().ifBlank { "Prospect" },
+            stage = stage,
+            weeklyHoursAllocated = weeklyHours.coerceIn(0, maxHoursCap.coerceIn(10, 100)),
+            maxHoursCap = maxHoursCap.coerceIn(10, 100),
+            pipelineTier = pipelineTier.coerceIn(0, 5),
+            dealbreakerName = dealbreakerName.trim().ifBlank { "None" },
+            myDealbreakerGrade = myDealbreakerGrade,
+            requiredDealbreakerGrade = requiredDealbreakerGrade,
+            pitchName = pitchName.trim().ifBlank { "Custom Pitch" },
+            motivatorGrade1 = motivator1,
+            motivatorGrade2 = motivator2,
+            motivatorGrade3 = motivator3,
+            knownMotivatorCount = knownMotivators.coerceIn(0, 3),
+            rivalSchoolName = rivalSchool.trim().ifBlank { "Rival" },
+            leadMarginPoints = leadMarginPts,
+            recommendedAction = RecruitActionRecommendation.SCOUT_AND_DM,
+            flipRiskLevel = FlipRiskLevel.NONE
+        )
+        dynastyDao.upsertRecruit(DynastyAndRecruitingEngines.recalculateEntity(raw))
     }
 
     suspend fun advanceOrRevertRecruitStage(recruit: CfbRecruitEntity, stepDelta: Int) {
@@ -74,16 +198,21 @@ class DynastyRepository(
 
     suspend fun toggleGraduatingMaddenStoryline(recruit: CfbRecruitEntity) {
         val nextTag = if (recruit.exportToMaddenDraftStoryline == null) {
-            "${recruit.starRating}★ ${recruit.archetype} • ${recruit.position} Dynasty Standout (Pipeline T${recruit.pipelineTier})"
+            "${recruit.starRating}★ ${recruit.archetype} • ${recruit.position} Dynasty Graduate"
         } else {
             null
         }
         dynastyDao.updateRecruit(recruit.copy(exportToMaddenDraftStoryline = nextTag))
     }
 
-    suspend fun upsertOcrRecruits(programId: Long, extracted: List<CfbRecruitEntity>) {
+    suspend fun deleteRecruit(recruit: CfbRecruitEntity) {
+        dynastyDao.deleteRecruit(recruit)
+    }
+
+    suspend fun upsertOcrRecruits(extracted: List<CfbRecruitEntity>) {
+        val progId = ensureCfbProgramId()
         val normalized = extracted.map {
-            DynastyAndRecruitingEngines.recalculateEntity(it.copy(programId = programId))
+            DynastyAndRecruitingEngines.recalculateEntity(it.copy(programId = progId))
         }
         dynastyDao.insertRecruits(normalized)
     }

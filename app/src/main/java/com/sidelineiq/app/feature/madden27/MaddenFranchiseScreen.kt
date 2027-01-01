@@ -12,13 +12,21 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -31,10 +39,15 @@ import com.sidelineiq.app.core.designsystem.CfbEmerald
 import com.sidelineiq.app.core.designsystem.HudMutedText
 import com.sidelineiq.app.core.designsystem.HudReadoutCard
 import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
+import com.sidelineiq.app.core.designsystem.OledTrueBlack
 import com.sidelineiq.app.core.designsystem.SidelineCard
 import com.sidelineiq.app.core.designsystem.SidelineCardBorder
+import com.sidelineiq.app.core.designsystem.SidelineHapticCue
+import com.sidelineiq.app.core.designsystem.SidelineTextField
 import com.sidelineiq.app.core.designsystem.TacticalAmber
 import com.sidelineiq.app.core.model.CapActionType
+import com.sidelineiq.app.core.model.MaddenDevTrait
+import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.domain.madden27.MaddenCapAndDraftEngines
 
@@ -47,19 +60,19 @@ fun ColumnScope.MaddenFranchiseTopReadOnlyHud(state: MaddenFranchiseUiState) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "MADDEN 27 FRONT OFFICE & SCOUTING",
+                text = "MADDEN 27 FRONT OFFICE (${state.contracts.size} CONTRACTS)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaddenElectricBlue
             )
             Text(
-                text = "EFFECTIVE CAP: $${state.effectiveCapSpaceMillions}M (BASE $${state.baseCapSpaceMillions}M)",
+                text = "EFFECTIVE CAP: \$${state.effectiveCapSpaceMillions}M (BASE \$${state.baseCapSpaceMillions}M)",
                 style = MaterialTheme.typography.titleMedium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
         Text(
-            text = "${if (state.projectedCapSavingsMillions >= 0) "+" else ""}$${state.projectedCapSavingsMillions}M",
+            text = "${if (state.projectedCapSavingsMillions >= 0) "+" else ""}\$${state.projectedCapSavingsMillions}M",
             style = MaterialTheme.typography.labelLarge,
             color = if (state.projectedCapSavingsMillions >= 0) CfbEmerald else AlertCrimson
         )
@@ -67,17 +80,25 @@ fun ColumnScope.MaddenFranchiseTopReadOnlyHud(state: MaddenFranchiseUiState) {
 
     HudReadoutCard(
         title = "AGE / DEV-TRAIT REGRESSION & CAP PLANNER",
-        primaryValue = if (state.regressionCliffCount > 0) "${state.regressionCliffCount} CLIFF WATCH" else "ROSTER PRIME",
+        primaryValue = when {
+            state.regressionCliffCount > 0 -> "${state.regressionCliffCount} CLIFF WATCH"
+            state.contracts.isEmpty() -> "ADD ROSTER"
+            else -> "ROSTER PRIME"
+        },
         secondaryLine = state.lastActionBanner
-            ?: "Simulate Restructure, Extend, Trade, or Post-June 1 Cut below to preview instant cap delta.",
+            ?: if (state.contracts.isEmpty()) {
+                "Tap 'Set Base Cap Space' or '+ Add Player Contract' below to enter your own Madden 27 cap table."
+            } else {
+                "Tap Restructure, Extend, Trade, or Cut on any contract below to preview live cap savings."
+            },
         accentColor = if (state.regressionCliffCount > 0) TacticalAmber else MaddenElectricBlue
     )
 
     HudReadoutCard(
-        title = "DRAFT BOARD & EA COMPANION WEBHOOK",
-        primaryValue = "${state.linkedCfbStorylinesCount} CFB STORYLINE(S)",
+        title = "DRAFT BOARD (${state.draftProspects.size}) & EA WEBHOOK",
+        primaryValue = "${state.linkedCfbStorylinesCount} CFB LINK(S)",
         secondaryLine = state.webhookCursor?.syncStatusMessage
-            ?: "Firebase Cloud Function Webhook ready for Madden 27 Franchise Data Export.",
+            ?: "Add prospects manually, import tagged CFB 27 graduates, or connect your Madden Webhook URL.",
         accentColor = CfbEmerald
     )
 }
@@ -86,11 +107,25 @@ fun ColumnScope.MaddenFranchiseTopReadOnlyHud(state: MaddenFranchiseUiState) {
 fun ColumnScope.MaddenFranchiseBottomThumbDeck(
     state: MaddenFranchiseUiState,
     onSelectTab: (MaddenOfficeDeckTab) -> Unit,
+    onSaveBaseCap: (Double) -> Unit,
+    onAddContract: (String, String, Int, Int, Int, MaddenDevTrait, Int, Double, Double, Double) -> Unit,
     onSelectCapMove: (MaddenPlayerContractEntity, CapActionType) -> Unit,
+    onDeleteContract: (MaddenPlayerContractEntity) -> Unit,
+    onAddDraftProspect: (String, String, String, String, Int, Int, Double, Int, String, String) -> Unit,
+    onDeleteDraftProspect: (MaddenDraftProspectEntity) -> Unit,
     onImportCfbStorylines: () -> Unit,
+    onSaveWebhookConfig: (String, String) -> Unit,
     onPullLiveWebhook: () -> Unit,
-    onSimulateWebhookPayload: () -> Unit
+    onImportRawJson: (String) -> Unit
 ) {
+    var showAddContractSheet by rememberSaveable { mutableStateOf(false) }
+    var showBaseCapSheet by rememberSaveable { mutableStateOf(false) }
+    var showAddProspectSheet by rememberSaveable { mutableStateOf(false) }
+
+    var webhookUrlInput by rememberSaveable { mutableStateOf(state.webhookCursor?.firebaseWebhookUrl.orEmpty()) }
+    var leagueIdInput by rememberSaveable { mutableStateOf(state.webhookCursor?.franchiseLeagueId.orEmpty()) }
+    var rawJsonPasteInput by rememberSaveable { mutableStateOf("") }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -107,10 +142,7 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                     containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else SidelineCard,
                     contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else HudMutedText
                 ),
-                border = BorderStroke(
-                    1.dp,
-                    if (selected) MaddenElectricBlue else SidelineCardBorder
-                ),
+                border = BorderStroke(1.dp, if (selected) MaddenElectricBlue else SidelineCardBorder),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Text(
@@ -133,6 +165,27 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
     ) {
         when (state.selectedTab) {
             MaddenOfficeDeckTab.CAP_STRATEGIST -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BigThumbButton(
+                        text = "Base Cap (\$${state.baseCapSpaceMillions}M)",
+                        onClick = { showBaseCapSheet = true },
+                        modifier = Modifier.weight(1f),
+                        containerColor = SidelineCard,
+                        contentColor = MaddenElectricBlue
+                    )
+                    BigThumbButton(
+                        text = "+ Add Contract",
+                        onClick = { showAddContractSheet = true },
+                        modifier = Modifier.weight(1f),
+                        containerColor = MaddenElectricBlue,
+                        contentColor = Color.Black,
+                        hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
+                    )
+                }
+
                 state.contracts.forEach { player ->
                     val sim = MaddenCapAndDraftEngines.simulateCapMove(player)
                     val accent = if (sim.isRegressionCliffAlert) TacticalAmber else MaddenElectricBlue
@@ -146,7 +199,8 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "${player.position}${player.depthOrder} ${player.fullName} (${player.overallRating} OVR • Age ${player.age})",
@@ -155,16 +209,14 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "$${sim.currentCapHitMillions}M → $${sim.projectedNewCapHitMillions}M",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = CfbEmerald
-                                )
+                                OutlinedButton(onClick = { onDeleteContract(player) }) {
+                                    Text("Del", color = AlertCrimson, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                             Text(
-                                text = "${player.devTrait.label} • ${player.contractYearsLeft} yr(s) left • Dead Penalty $${player.totalPenaltyDeadCapMillions}M",
+                                text = "${player.devTrait.label} • ${player.contractYearsLeft} yr(s) • Hit \$${sim.currentCapHitMillions}M → \$${sim.projectedNewCapHitMillions}M (Dead \$${player.totalPenaltyDeadCapMillions}M)",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = HudMutedText
+                                color = CfbEmerald
                             )
                             Text(
                                 text = sim.summaryNote,
@@ -174,6 +226,7 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .systemGestureExclusion()
                                     .horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
@@ -204,14 +257,27 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
             }
 
             MaddenOfficeDeckTab.DRAFT_BOARD -> {
-                BigThumbButton(
-                    text = "Import Graduating CFB 27 Storylines",
-                    subLabel = "Links tagged Dynasty stars directly into Draft Board",
-                    onClick = onImportCfbStorylines,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    containerColor = TacticalAmber,
-                    contentColor = Color.Black
-                )
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BigThumbButton(
+                        text = "+ Add Prospect",
+                        onClick = { showAddProspectSheet = true },
+                        modifier = Modifier.weight(1f),
+                        containerColor = MaddenElectricBlue,
+                        contentColor = Color.Black,
+                        hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
+                    )
+                    BigThumbButton(
+                        text = "Import CFB 27",
+                        subLabel = "Tagged graduates",
+                        onClick = onImportCfbStorylines,
+                        modifier = Modifier.weight(1f),
+                        containerColor = TacticalAmber,
+                        contentColor = Color.Black
+                    )
+                }
 
                 state.draftProspects.forEach { prospect ->
                     val grade = MaddenCapAndDraftEngines.gradeDraftProspect(prospect)
@@ -225,7 +291,8 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
                                     text = "#${prospect.customBoardRank} ${prospect.position} ${prospect.fullName} (${prospect.college})",
@@ -234,14 +301,12 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = "${prospect.scoutingLetterGrade} (${grade.trueTalentScore})",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (isLinked) TacticalAmber else CfbEmerald
-                                )
+                                OutlinedButton(onClick = { onDeleteDraftProspect(prospect) }) {
+                                    Text("Del", color = AlertCrimson, style = MaterialTheme.typography.labelSmall)
+                                }
                             }
                             Text(
-                                text = "${prospect.archetype} • Proj Rd ${prospect.projectedRound} • ${grade.projectedTierLabel}",
+                                text = "${prospect.scoutingLetterGrade} (Talent ${grade.trueTalentScore}) • ${prospect.archetype} • Proj Rd ${prospect.projectedRound}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaddenElectricBlue
                             )
@@ -256,49 +321,243 @@ fun ColumnScope.MaddenFranchiseBottomThumbDeck(
             }
 
             MaddenOfficeDeckTab.WEBHOOK_SYNC -> {
-                val cur = state.webhookCursor
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = SidelineCard,
-                    border = BorderStroke(1.dp, SidelineCardBorder),
-                    modifier = Modifier.fillMaxWidth()
+                SidelineTextField(
+                    value = webhookUrlInput,
+                    onValueChange = { webhookUrlInput = it },
+                    label = "Your Firebase Cloud Function Webhook URL"
+                )
+                SidelineTextField(
+                    value = leagueIdInput,
+                    onValueChange = { leagueIdInput = it },
+                    label = "Your Madden 27 League ID"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Madden NFL 27 Companion Webhook Endpoint",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        Text(
-                            text = cur?.firebaseWebhookUrl ?: "https://us-east1-sideline-iq-sync.cloudfunctions.net/madden27ExportWebhook",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaddenElectricBlue
-                        )
-                        Text(
-                            text = "League: ${cur?.franchiseLeagueId ?: "EAGLES_FRANCHISE_2027"} • Last SHA: ${cur?.lastExportSha256?.take(12) ?: "none"}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HudMutedText
-                        )
-                    }
+                    BigThumbButton(
+                        text = "Save Endpoint",
+                        onClick = { onSaveWebhookConfig(webhookUrlInput, leagueIdInput) },
+                        modifier = Modifier.weight(1f),
+                        containerColor = SidelineCard,
+                        contentColor = Color.White
+                    )
+                    BigThumbButton(
+                        text = "Pull Webhook",
+                        onClick = onPullLiveWebhook,
+                        modifier = Modifier.weight(1f),
+                        containerColor = MaddenElectricBlue,
+                        contentColor = Color.Black,
+                        hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
+                    )
                 }
 
+                SidelineTextField(
+                    value = rawJsonPasteInput,
+                    onValueChange = { rawJsonPasteInput = it },
+                    label = "Or Paste Raw Companion rosterInfoList JSON"
+                )
+                if (rawJsonPasteInput.isNotBlank()) {
+                    BigThumbButton(
+                        text = "Import Pasted Roster JSON",
+                        onClick = {
+                            onImportRawJson(rawJsonPasteInput)
+                            rawJsonPasteInput = ""
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = CfbEmerald,
+                        contentColor = Color.Black
+                    )
+                }
+            }
+        }
+    }
+
+    if (showBaseCapSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        var capStr by remember { mutableStateOf(state.baseCapSpaceMillions.toString()) }
+        ModalBottomSheet(onDismissRequest = { showBaseCapSheet = false }, sheetState = sheetState, containerColor = OledTrueBlack) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("SET YOUR CURRENT MADDEN 27 CAP SPACE", style = MaterialTheme.typography.titleMedium, color = MaddenElectricBlue)
+                SidelineTextField(value = capStr, onValueChange = { capStr = it }, label = "Available Cap Space (\$M, e.g. 28.4)", isNumeric = true)
                 BigThumbButton(
-                    text = "Pull Latest Webhook Export",
-                    subLabel = "Fetch staged rosterInfoList JSON from Cloud Function",
-                    onClick = onPullLiveWebhook,
+                    text = "Save Base Cap Space",
+                    onClick = {
+                        onSaveBaseCap(capStr.toDoubleOrNull() ?: 0.0)
+                        showBaseCapSheet = false
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = MaddenElectricBlue,
                     contentColor = Color.Black
                 )
-
-                BigThumbButton(
-                    text = "Test Offline Companion JSON Upsert",
-                    subLabel = "Inject sample Madden 27 Companion rosterInfoList payload",
-                    onClick = onSimulateWebhookPayload,
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = CfbEmerald,
-                    contentColor = Color.Black
-                )
             }
+        }
+    }
+
+    if (showAddContractSheet) {
+        AddMaddenContractSheet(
+            onDismiss = { showAddContractSheet = false },
+            onSave = { name, pos, depth, age, ovr, dev, yrs, base, bonus, dead ->
+                onAddContract(name, pos, depth, age, ovr, dev, yrs, base, bonus, dead)
+                showAddContractSheet = false
+            }
+        )
+    }
+
+    if (showAddProspectSheet) {
+        AddMaddenProspectSheet(
+            nextRank = state.draftProspects.size + 1,
+            onDismiss = { showAddProspectSheet = false },
+            onSave = { name, col, pos, arch, rd, rank, forty, comb, grade, notes ->
+                onAddDraftProspect(name, col, pos, arch, rd, rank, forty, comb, grade, notes)
+                showAddProspectSheet = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun AddMaddenContractSheet(
+    onDismiss: () -> Unit,
+    onSave: (String, String, Int, Int, Int, MaddenDevTrait, Int, Double, Double, Double) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember { mutableStateOf("") }
+    var pos by remember { mutableStateOf("QB") }
+    var depth by remember { mutableStateOf("1") }
+    var age by remember { mutableStateOf("26") }
+    var ovr by remember { mutableStateOf("85") }
+    var dev by remember { mutableStateOf(MaddenDevTrait.STAR) }
+    var years by remember { mutableStateOf("3") }
+    var baseM by remember { mutableStateOf("") }
+    var bonusM by remember { mutableStateOf("") }
+    var deadM by remember { mutableStateOf("") }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = OledTrueBlack) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("ADD MADDEN 27 PLAYER CONTRACT", style = MaterialTheme.typography.titleMedium, color = MaddenElectricBlue)
+            SidelineTextField(value = name, onValueChange = { name = it }, label = "Player Full Name")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SidelineTextField(value = pos, onValueChange = { pos = it }, label = "Position", modifier = Modifier.weight(1f))
+                SidelineTextField(value = depth, onValueChange = { depth = it }, label = "Depth (1-4)", isNumeric = true, modifier = Modifier.weight(1f))
+                SidelineTextField(value = age, onValueChange = { age = it }, label = "Age", isNumeric = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SidelineTextField(value = ovr, onValueChange = { ovr = it }, label = "OVR Rating", isNumeric = true, modifier = Modifier.weight(1f))
+                SidelineTextField(value = years, onValueChange = { years = it }, label = "Years Left", isNumeric = true, modifier = Modifier.weight(1f))
+            }
+            Text("Dev Trait:", style = MaterialTheme.typography.labelSmall, color = HudMutedText)
+            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MaddenDevTrait.entries.forEach { d ->
+                    OutlinedButton(
+                        onClick = { dev = d },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = if (dev == d) MaddenElectricBlue else SidelineCard,
+                            contentColor = if (dev == d) Color.Black else Color.White
+                        )
+                    ) { Text(d.label, style = MaterialTheme.typography.labelSmall) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SidelineTextField(value = baseM, onValueChange = { baseM = it }, label = "Base (\$M)", isNumeric = true, modifier = Modifier.weight(1f))
+                SidelineTextField(value = bonusM, onValueChange = { bonusM = it }, label = "Bonus/yr (\$M)", isNumeric = true, modifier = Modifier.weight(1f))
+                SidelineTextField(value = deadM, onValueChange = { deadM = it }, label = "Dead Cap (\$M)", isNumeric = true, modifier = Modifier.weight(1f))
+            }
+            BigThumbButton(
+                text = "Save Player Contract",
+                onClick = {
+                    onSave(
+                        name,
+                        pos,
+                        depth.toIntOrNull() ?: 1,
+                        age.toIntOrNull() ?: 26,
+                        ovr.toIntOrNull() ?: 80,
+                        dev,
+                        years.toIntOrNull() ?: 1,
+                        baseM.toDoubleOrNull() ?: 1.5,
+                        bonusM.toDoubleOrNull() ?: 0.0,
+                        deadM.toDoubleOrNull() ?: 0.0
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaddenElectricBlue,
+                contentColor = Color.Black,
+                hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddMaddenProspectSheet(
+    nextRank: Int,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, String, Int, Int, Double, Int, String, String) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var name by remember { mutableStateOf("") }
+    var college by remember { mutableStateOf("") }
+    var pos by remember { mutableStateOf("EDGE") }
+    var arch by remember { mutableStateOf("") }
+    var round by remember { mutableStateOf("1") }
+    var rank by remember { mutableStateOf(nextRank.toString()) }
+    var forty by remember { mutableStateOf("4.50") }
+    var combineScore by remember { mutableStateOf("88") }
+    var letterGrade by remember { mutableStateOf("A") }
+    var notes by remember { mutableStateOf("") }
+
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = OledTrueBlack) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("ADD MADDEN 27 DRAFT PROSPECT", style = MaterialTheme.typography.titleMedium, color = MaddenElectricBlue)
+            SidelineTextField(value = name, onValueChange = { name = it }, label = "Prospect Full Name")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SidelineTextField(value = college, onValueChange = { college = it }, label = "College", modifier = Modifier.weight(1.3f))
+                SidelineTextField(value = pos, onValueChange = { pos = it }, label = "Position", modifier = Modifier.weight(0.8f))
+            }
+            SidelineTextField(value = arch, onValueChange = { arch = it }, label = "Archetype (e.g. Speed Rusher / Zone CB)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SidelineTextField(value = rank, onValueChange = { rank = it }, label = "My Rank #", isNumeric = true, modifier = Modifier.weight(1f))
+                SidelineTextField(value = round, onValueChange = { round = it }, label = "Proj Rd (1-7)", isNumeric = true, modifier = Modifier.weight(1f))
+                SidelineTextField(value = letterGrade, onValueChange = { letterGrade = it }, label = "Grade (A+..D)", modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SidelineTextField(value = forty, onValueChange = { forty = it }, label = "40-Yd Dash", isNumeric = true, modifier = Modifier.weight(1f))
+                SidelineTextField(value = combineScore, onValueChange = { combineScore = it }, label = "Combine (50-99)", isNumeric = true, modifier = Modifier.weight(1f))
+            }
+            SidelineTextField(value = notes, onValueChange = { notes = it }, label = "Combine / Scouting Notes")
+            BigThumbButton(
+                text = "Save Prospect to My Draft Board",
+                onClick = {
+                    onSave(
+                        name,
+                        college,
+                        pos,
+                        arch,
+                        round.toIntOrNull() ?: 1,
+                        rank.toIntOrNull() ?: nextRank,
+                        forty.toDoubleOrNull() ?: 4.55,
+                        combineScore.toIntOrNull() ?: 85,
+                        letterGrade,
+                        notes
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = MaddenElectricBlue,
+                contentColor = Color.Black,
+                hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
+            )
         }
     }
 }

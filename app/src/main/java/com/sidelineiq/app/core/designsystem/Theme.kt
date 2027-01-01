@@ -4,6 +4,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -26,41 +29,15 @@ val TacticalAmber = Color(0xFFF59E0B)
 val AlertCrimson = Color(0xFFF43F5E)
 val HudMutedText = Color(0xFF94A3B8)
 
-private val Cfb27ColorScheme = darkColorScheme(
-    primary = CfbEmerald,
-    onPrimary = Color.Black,
-    primaryContainer = CfbEmeraldContainer,
-    onPrimaryContainer = Color(0xFFD1FAE5),
-    secondary = TacticalAmber,
-    onSecondary = Color.Black,
-    background = OledTrueBlack,
-    onBackground = Color(0xFFF1F5F9),
-    surface = SidelineSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = SidelineCard,
-    onSurfaceVariant = HudMutedText,
-    outline = SidelineCardBorder,
-    error = AlertCrimson
+@Immutable
+data class SidelineErgonomicsConfig(
+    val leftHandedGrip: Boolean = false,
+    val rapidSnap64Dp: Boolean = false,
+    val theaterDimmed: Boolean = false
 )
 
-private val Madden27ColorScheme = darkColorScheme(
-    primary = MaddenElectricBlue,
-    onPrimary = Color.Black,
-    primaryContainer = MaddenBlueContainer,
-    onPrimaryContainer = Color(0xFFE0F2FE),
-    secondary = TacticalAmber,
-    onSecondary = Color.Black,
-    background = OledTrueBlack,
-    onBackground = Color(0xFFF1F5F9),
-    surface = SidelineSurface,
-    onSurface = Color(0xFFF1F5F9),
-    surfaceVariant = SidelineCard,
-    onSurfaceVariant = HudMutedText,
-    outline = SidelineCardBorder,
-    error = AlertCrimson
-)
+val LocalSidelineErgonomics = staticCompositionLocalOf { SidelineErgonomicsConfig() }
 
-// Flexible line-height metrics (Android 18 vertical font metrics safe: no fixed clipping heights)
 val SidelineTypography = Typography(
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -97,15 +74,52 @@ val SidelineTypography = Typography(
 @Composable
 fun SidelineIqTheme(
     activeGame: GameTitle,
+    ergonomics: SidelineErgonomicsConfig = SidelineErgonomicsConfig(),
     content: @Composable () -> Unit
 ) {
+    // [W001.5] Soften pure-white glare in dark home-theater rooms while keeping True-Black #000000 OLED contrast
+    val primaryText = if (ergonomics.theaterDimmed) Color(0xFFD6E0EB) else Color(0xFFF8FAFC)
+
     val colorScheme = when (activeGame) {
-        GameTitle.CFB_27 -> Cfb27ColorScheme
-        GameTitle.MADDEN_27 -> Madden27ColorScheme
+        GameTitle.CFB_27 -> darkColorScheme(
+            primary = CfbEmerald,
+            onPrimary = Color.Black,
+            primaryContainer = CfbEmeraldContainer,
+            onPrimaryContainer = Color(0xFFD1FAE5),
+            secondary = TacticalAmber,
+            onSecondary = Color.Black,
+            background = OledTrueBlack,
+            onBackground = primaryText,
+            surface = SidelineSurface,
+            onSurface = primaryText,
+            surfaceVariant = SidelineCard,
+            onSurfaceVariant = HudMutedText,
+            outline = SidelineCardBorder,
+            error = AlertCrimson
+        )
+        GameTitle.MADDEN_27 -> darkColorScheme(
+            primary = MaddenElectricBlue,
+            onPrimary = Color.Black,
+            primaryContainer = MaddenBlueContainer,
+            onPrimaryContainer = Color(0xFFE0F2FE),
+            secondary = TacticalAmber,
+            onSecondary = Color.Black,
+            background = OledTrueBlack,
+            onBackground = primaryText,
+            surface = SidelineSurface,
+            onSurface = primaryText,
+            surfaceVariant = SidelineCard,
+            onSurfaceVariant = HudMutedText,
+            outline = SidelineCardBorder,
+            error = AlertCrimson
+        )
     }
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = SidelineTypography,
-        content = content
-    )
+
+    CompositionLocalProvider(LocalSidelineErgonomics provides ergonomics) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = SidelineTypography,
+            content = content
+        )
+    }
 }

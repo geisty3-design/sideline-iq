@@ -3,7 +3,6 @@ package com.sidelineiq.app.data.repository
 import com.sidelineiq.app.core.model.CoverageShell
 import com.sidelineiq.app.core.model.FieldZone
 import com.sidelineiq.app.core.model.GameTitle
-import com.sidelineiq.app.core.model.HashMark
 import com.sidelineiq.app.core.model.PlayCategory
 import com.sidelineiq.app.core.model.PlayOutcomeTag
 import com.sidelineiq.app.data.local.dao.GameDayDao
@@ -22,6 +21,31 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
     fun observeActiveProgram(gameTitle: GameTitle): Flow<CoachProgramEntity?> =
         gameDayDao.observeActiveProgram(gameTitle)
 
+    suspend fun ensureOrSaveProgram(
+        gameTitle: GameTitle,
+        teamName: String,
+        seasonYear: Int,
+        weekNumber: Int,
+        conferenceOrDivision: String,
+        offensivePlaybook: String,
+        defensivePlaybook: String
+    ): Long {
+        val existing = gameDayDao.getActiveProgramOnce(gameTitle)
+        return gameDayDao.upsertProgram(
+            CoachProgramEntity(
+                id = existing?.id ?: 0L,
+                gameTitle = gameTitle,
+                teamName = teamName.trim().ifBlank { "My Team" },
+                seasonYear = seasonYear.coerceIn(2024, 2099),
+                weekNumber = weekNumber.coerceIn(0, 25),
+                conferenceOrDivision = conferenceOrDivision.trim(),
+                offensivePlaybook = offensivePlaybook.trim(),
+                defensivePlaybook = defensivePlaybook.trim(),
+                isActiveProfile = true
+            )
+        )
+    }
+
     fun observeLatestSessionForGame(gameTitle: GameTitle): Flow<GameSessionEntity?> =
         gameDayDao.observeActiveProgram(gameTitle).flatMapLatest { program ->
             if (program == null) flowOf(null) else gameDayDao.observeLatestSession(program.id)
@@ -33,6 +57,13 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
     fun observePlaybookCountersForGame(gameTitle: GameTitle): Flow<List<PlaybookCounterNoteEntity>> =
         gameDayDao.observeActiveProgram(gameTitle).flatMapLatest { program ->
             if (program == null) flowOf(emptyList()) else gameDayDao.observePlaybookCounters(program.id)
+        }
+
+    suspend fun startNewOrUpdateSession(session: GameSessionEntity): Long =
+        if (session.id == 0L) gameDayDao.insertGameSession(session)
+        else {
+            gameDayDao.updateGameSession(session)
+            session.id
         }
 
     suspend fun updateSession(session: GameSessionEntity) {
@@ -56,12 +87,52 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
                 yardLineFromOwnGoal = session.yardLineFromOwnGoal,
                 hashMark = session.currentHash,
                 fieldZone = zone,
-                playConcept = playConcept,
+                playConcept = playConcept.trim().ifBlank { "${playCategory.label} Call" },
                 playCategory = playCategory,
                 opponentShell = opponentShell,
                 yardsGained = yardsGained,
                 outcomeTag = outcomeTag
             )
         )
+    }
+
+    suspend fun deletePlayLog(log: PlayCallLogEntity) {
+        gameDayDao.deletePlayLog(log)
+    }
+
+    suspend fun savePlaybookCounter(
+        gameTitle: GameTitle,
+        targetShell: CoverageShell,
+        preferredZone: FieldZone,
+        formationName: String,
+        playName: String,
+        primaryReadAndHotRoute: String,
+        winRatePct: Int
+    ) {
+        val existingProg = gameDayDao.getActiveProgramOnce(gameTitle)
+        val progId = existingProg?.id ?: ensureOrSaveProgram(
+            gameTitle = gameTitle,
+            teamName = "My Program",
+            seasonYear = 2027,
+            weekNumber = 1,
+            conferenceOrDivision = "",
+            offensivePlaybook = "Custom",
+            defensivePlaybook = "Custom"
+        )
+        gameDayDao.upsertPlaybookCounter(
+            PlaybookCounterNoteEntity(
+                programId = progId,
+                targetShell = targetShell,
+                preferredFieldZone = preferredZone,
+                formationName = formationName.trim().ifBlank { "Custom Formation" },
+                playName = playName.trim().ifBlank { "Counter Concept" },
+                primaryReadAndHotRoute = primaryReadAndHotRoute.trim(),
+                historicalWinRatePct = winRatePct.coerceIn(1, 100)
+            )
+        )
+    }
+
+    suspend fun deletePlaybookCounter(note: PlaybookCounterNoteEntity) {
+        gameDayDao.deletePlaybookCounter(note)
     }
 }

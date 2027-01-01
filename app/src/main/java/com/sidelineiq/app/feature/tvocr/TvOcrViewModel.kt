@@ -152,6 +152,15 @@ class TvOcrViewModel(
         }
     }
 
+    fun editStagedRowText(rowIndex: Int, newName: String, newPos: String) {
+        stagedRowsFlow.update { current ->
+            current.mapIndexed { idx, row ->
+                if (idx != rowIndex) row
+                else row.copy(primaryLabel = newName, positionOrTag = newPos)
+            }
+        }
+    }
+
     fun commitStagedRowsToRoom(onComplete: () -> Unit) {
         val rows = stagedRowsFlow.value
         val target = targetFlow.value
@@ -160,54 +169,52 @@ class TvOcrViewModel(
         viewModelScope.launch {
             when (target) {
                 OcrScreenTarget.RECRUIT_BOARD -> {
-                    val prog = gameDayDao.getActiveProgramOnce(GameTitle.CFB_27) ?: return@launch
                     val entities = rows.map { r ->
                         CfbRecruitEntity(
-                            programId = prog.id,
+                            programId = 0L,
                             fullName = r.primaryLabel,
                             position = r.positionOrTag,
                             starRating = r.numericMetricA.coerceIn(1, 5),
                             archetype = "TV OCR Capture",
                             stage = RecruitStage.TOP_5,
                             weeklyHoursAllocated = r.numericMetricB.coerceIn(0, 65),
-                            pipelineTier = 4,
-                            dealbreakerName = "Playing Time",
+                            pipelineTier = 3,
+                            dealbreakerName = "None",
                             myDealbreakerGrade = SchoolGrade.A,
                             requiredDealbreakerGrade = SchoolGrade.B,
                             pitchName = "TV Extracted",
                             motivatorGrade1 = SchoolGrade.A,
-                            motivatorGrade2 = SchoolGrade.A_MINUS,
-                            motivatorGrade3 = SchoolGrade.B_PLUS,
-                            knownMotivatorCount = 3,
+                            motivatorGrade2 = SchoolGrade.B_PLUS,
+                            motivatorGrade3 = SchoolGrade.B,
+                            knownMotivatorCount = 2,
                             rivalSchoolName = "Rival",
-                            leadMarginPoints = 180,
+                            leadMarginPoints = 150,
                             recommendedAction = RecruitActionRecommendation.HARD_SELL,
-                            flipRiskLevel = FlipRiskLevel.WATCH
+                            flipRiskLevel = FlipRiskLevel.NONE
                         )
                     }
-                    dynastyRepo.upsertOcrRecruits(prog.id, entities)
+                    dynastyRepo.upsertOcrRecruits(entities)
                     statusFlow.value = "Saved ${entities.size} recruit(s) to CFB 27 Recruiting Board."
                 }
 
                 OcrScreenTarget.CAP_TABLE, OcrScreenTarget.DEPTH_CHART -> {
-                    val prog = gameDayDao.getActiveProgramOnce(GameTitle.MADDEN_27) ?: return@launch
                     val contracts = rows.map { r ->
                         MaddenPlayerContractEntity(
-                            programId = prog.id,
+                            programId = 0L,
                             fullName = r.primaryLabel,
                             position = r.positionOrTag,
                             depthOrder = if (target == OcrScreenTarget.DEPTH_CHART) r.numericMetricB.coerceIn(1, 4) else 1,
                             age = 26,
-                            overallRating = r.numericMetricA.coerceIn(50, 99),
+                            overallRating = r.numericMetricA.coerceIn(40, 99),
                             devTrait = if (r.numericMetricA >= 90) MaddenDevTrait.SUPERSTAR else MaddenDevTrait.STAR,
                             contractYearsLeft = 2,
-                            baseSalaryMillions = r.numericMetricB.coerceAtLeast(2).toDouble(),
-                            proratedBonusMillions = 3.0,
-                            totalPenaltyDeadCapMillions = 6.0,
+                            baseSalaryMillions = r.numericMetricB.coerceAtLeast(1).toDouble(),
+                            proratedBonusMillions = 0.0,
+                            totalPenaltyDeadCapMillions = 0.0,
                             plannedCapAction = CapActionType.KEEP
                         )
                     }
-                    franchiseRepo.upsertOcrContracts(prog.id, contracts)
+                    franchiseRepo.upsertOcrContracts(contracts)
                     statusFlow.value = "Saved ${contracts.size} player(s) to Madden 27 Roster & Cap."
                 }
 

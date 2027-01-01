@@ -51,9 +51,9 @@ data class GameSessionEntity(
     val oppTimeouts: Int, // 0..3
     val currentDown: Int = 1,
     val yardsToGain: Int = 10,
-    val yardLineFromOwnGoal: Int = 62, // 62 = Opp 38
-    val currentHash: HashMark = HashMark.RIGHT,
-    val wearAndTearSubAlert: String = "RB1 Moderate Wear (-5 SPD) • Rotate RB2 on early downs",
+    val yardLineFromOwnGoal: Int = 25,
+    val currentHash: HashMark = HashMark.MIDDLE,
+    val wearAndTearSubAlert: String = "",
     val halftimeTurnoversChecked: Boolean = false,
     val halftimePressureChecked: Boolean = false,
     val halftimeRunPassChecked: Boolean = false,

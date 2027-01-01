@@ -1,6 +1,7 @@
 package com.sidelineiq.app.data.local.dao
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
@@ -28,10 +29,9 @@ interface FranchiseDao {
     @Update
     suspend fun updateContract(contract: MaddenPlayerContractEntity)
 
-    /**
-     * Idempotent batch upsert used by the Madden NFL 27 Companion App Firebase Cloud Function Webhook.
-     * Preserves local `plannedCapAction` when updating live OVR, age, and cap figures from EA exports.
-     */
+    @Delete
+    suspend fun deleteContract(contract: MaddenPlayerContractEntity)
+
     @Transaction
     suspend fun upsertFromCompanionWebhook(incoming: List<MaddenPlayerContractEntity>) {
         for (item in incoming) {
@@ -57,4 +57,7 @@ interface FranchiseDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDraftProspects(prospects: List<MaddenDraftProspectEntity>)
+
+    @Delete
+    suspend fun deleteDraftProspect(prospect: MaddenDraftProspectEntity)
 }

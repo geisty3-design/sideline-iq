@@ -186,4 +186,14 @@ class SidelineIqEnginesTest {
         assertTrue(parsed.isMajorUpgrade)
         assertTrue(parsed.isNewerThanInstalled)
     }
+
+    @Test
+    fun wave001_pixel10ProXlThumbZoneValidatorRejectsTop40PercentTaps() {
+        // Top 40% of 2992px = 0..1196.7px (strictly read-only HUD)
+        assertFalse(com.sidelineiq.app.core.designsystem.ErgonomicZoneValidator.isInteractiveNodeAllowed(0f))
+        assertFalse(com.sidelineiq.app.core.designsystem.ErgonomicZoneValidator.isInteractiveNodeAllowed(1196f))
+        // Bottom 60% thumb deck starts at 1196.8px..2992px
+        assertTrue(com.sidelineiq.app.core.designsystem.ErgonomicZoneValidator.isInteractiveNodeAllowed(1197f))
+        assertTrue(com.sidelineiq.app.core.designsystem.ErgonomicZoneValidator.isInteractiveNodeAllowed(2850f))
+    }
 }

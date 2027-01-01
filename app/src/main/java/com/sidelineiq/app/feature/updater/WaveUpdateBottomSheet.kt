@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sidelineiq.app.core.designsystem.AlertCrimson
 import com.sidelineiq.app.core.designsystem.BigThumbButton
 import com.sidelineiq.app.core.designsystem.CfbEmerald
 import com.sidelineiq.app.core.designsystem.HudMutedText
@@ -29,13 +30,21 @@ import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
 import com.sidelineiq.app.core.designsystem.OledTrueBlack
 import com.sidelineiq.app.core.designsystem.SidelineCard
 import com.sidelineiq.app.core.designsystem.SidelineCardBorder
+import com.sidelineiq.app.core.designsystem.SidelineHapticCue
 import com.sidelineiq.app.core.designsystem.TacticalAmber
 
 @Composable
 fun WaveUpdateBottomSheet(
     state: WaveUpdateUiState,
+    leftHandedGrip: Boolean,
+    rapidSnap64Dp: Boolean,
+    autoTheaterDimming: Boolean,
     onDismiss: () -> Unit,
     onToggleAutoUpdate: (Boolean) -> Unit,
+    onToggleLeftHandedGrip: (Boolean) -> Unit,
+    onToggleRapidSnap64Dp: (Boolean) -> Unit,
+    onToggleAutoTheaterDimming: (Boolean) -> Unit,
+    onWipeAllLocalData: () -> Unit,
     onCheckNow: () -> Unit,
     onDownloadAndInstall: () -> Unit,
     onInstallReadyApk: () -> Unit,
@@ -56,7 +65,7 @@ fun WaveUpdateBottomSheet(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "100-WAVE GITHUB OTA AUTO-UPDATER",
+                text = "100-WAVE OTA & WAVE 001 ERGONOMICS",
                 style = MaterialTheme.typography.titleMedium,
                 color = CfbEmerald
             )
@@ -71,40 +80,32 @@ fun WaveUpdateBottomSheet(
                 color = HudMutedText
             )
 
-            // Automatic Wave Update Toggle Card
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SidelineCard,
-                border = BorderStroke(1.dp, SidelineCardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = "Auto-Download New Waves on Launch",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Automatically checks GitHub Releases & pre-stages new Wave APKs while preserving all CFB 27 & Madden 27 Room data.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HudMutedText
-                        )
-                    }
-                    Switch(
-                        checked = state.autoUpdateEnabled,
-                        onCheckedChange = onToggleAutoUpdate
-                    )
-                }
-            }
+            // Wave 001 Ergonomic Controls ([W001.1], [W001.3], [W001.5])
+            SettingSwitchCard(
+                title = "Left-Handed Controller Grip Mirror [W001.1]",
+                subtitle = "Mirrors bottom thumb bar & primary buttons toward your left thumb arc.",
+                checked = leftHandedGrip,
+                onCheckedChange = onToggleLeftHandedGrip
+            )
+            SettingSwitchCard(
+                title = "Rapid-Snap 64dp+ Touch Pads [W001.3]",
+                subtitle = "Enlarges bottom action buttons to 66dp height for blind no-huddle taps.",
+                checked = rapidSnap64Dp,
+                onCheckedChange = onToggleRapidSnap64Dp
+            )
+            SettingSwitchCard(
+                title = "Ambient Theater OLED Dimming [W001.5]",
+                subtitle = "Uses Pixel 10 Pro XL light sensor (<18 lux) to soften glare in dark rooms.",
+                checked = autoTheaterDimming,
+                onCheckedChange = onToggleAutoTheaterDimming
+            )
+            SettingSwitchCard(
+                title = "Auto-Download New Waves on Launch",
+                subtitle = "Automatically stages new GitHub Wave APKs while keeping your custom Room DB intact.",
+                checked = state.autoUpdateEnabled,
+                onCheckedChange = onToggleAutoUpdate
+            )
 
-            // Live OTA Status & Changelog Card
             val accent = when (state.stage) {
                 OtaStage.READY_TO_INSTALL, OtaStage.UPDATE_AVAILABLE -> TacticalAmber
                 OtaStage.UP_TO_DATE -> CfbEmerald
@@ -173,11 +174,12 @@ fun WaveUpdateBottomSheet(
                         text = "Install Staged Wave %03d Update Now".format(
                             state.latestRelease?.remoteWaveNumber ?: state.installedWave
                         ),
-                        subLabel = "In-place Android 18 upgrade • Keeps Room DB intact",
+                        subLabel = "In-place Android 18 upgrade • Keeps your custom DB intact",
                         onClick = onInstallReadyApk,
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = CfbEmerald,
-                        contentColor = Color.Black
+                        contentColor = Color.Black,
+                        hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
                     )
                 }
 
@@ -190,7 +192,8 @@ fun WaveUpdateBottomSheet(
                         onClick = onDownloadAndInstall,
                         modifier = Modifier.fillMaxWidth(),
                         containerColor = TacticalAmber,
-                        contentColor = Color.Black
+                        contentColor = Color.Black,
+                        hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
                     )
                 }
 
@@ -204,6 +207,56 @@ fun WaveUpdateBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = SidelineCard,
                 contentColor = Color.White
+            )
+
+            BigThumbButton(
+                text = "Wipe All Local Data (Clean Slate)",
+                subLabel = "Clears all programs, sessions, recruits, and contracts",
+                onClick = onWipeAllLocalData,
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = AlertCrimson.copy(alpha = 0.22f),
+                contentColor = AlertCrimson,
+                hapticCue = SidelineHapticCue.PLAY_BURNED_THUD
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingSwitchCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = SidelineCard,
+        border = BorderStroke(1.dp, SidelineCardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HudMutedText
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange
             )
         }
     }

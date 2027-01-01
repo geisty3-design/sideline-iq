@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.sidelineiq.app.core.model.FlipRiskLevel
 import com.sidelineiq.app.core.model.NilRiskLevel
 import com.sidelineiq.app.core.model.RecruitStage
+import com.sidelineiq.app.core.model.SchoolGrade
 import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
 import com.sidelineiq.app.data.local.entity.DynastyBudgetEntity
 import com.sidelineiq.app.data.local.entity.NilValuationEntity
+import com.sidelineiq.app.data.repository.CoachPreferencesRepository
 import com.sidelineiq.app.data.repository.DynastyRepository
 import com.sidelineiq.app.domain.cfb27.DynastyAndRecruitingEngines
 import com.sidelineiq.app.domain.cfb27.DynastyBudgetSummary
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -27,7 +30,7 @@ enum class CfbDynastyDeckTab(val label: String) {
 
 data class CfbDynastyUiState(
     val selectedTab: CfbDynastyDeckTab = CfbDynastyDeckTab.RECRUITING_FUNNEL,
-    val stageFilter: RecruitStage? = null, // null = All stages
+    val stageFilter: RecruitStage? = null,
     val budget: DynastyBudgetEntity? = null,
     val budgetSummary: DynastyBudgetSummary? = null,
     val nilValuations: List<NilValuationEntity> = emptyList(),
@@ -38,11 +41,22 @@ data class CfbDynastyUiState(
 )
 
 class CfbDynastyViewModel(
+    private val prefsRepo: CoachPreferencesRepository,
     private val dynastyRepo: DynastyRepository
 ) : ViewModel() {
 
     private val selectedTabFlow = MutableStateFlow(CfbDynastyDeckTab.RECRUITING_FUNNEL)
     private val stageFilterFlow = MutableStateFlow<RecruitStage?>(null)
+
+    init {
+        // [W001.6] Restore persisted CFB sub-tab
+        viewModelScope.launch {
+            val saved = prefsRepo.lastCfbTabFlow.first()
+            CfbDynastyDeckTab.entries.firstOrNull { it.name == saved }?.let {
+                selectedTabFlow.value = it
+            }
+        }
+    }
 
     val uiState: StateFlow<CfbDynastyUiState> = combine(
         selectedTabFlow,
@@ -76,10 +90,39 @@ class CfbDynastyViewModel(
 
     fun selectTab(tab: CfbDynastyDeckTab) {
         selectedTabFlow.value = tab
+        viewModelScope.launch { prefsRepo.setLastCfbTab(tab.name) }
     }
 
     fun selectStageFilter(stage: RecruitStage?) {
         stageFilterFlow.value = stage
+    }
+
+    fun saveDynastyBudget(
+        seasonYear: Int,
+        totalPoints: Int,
+        staffPts: Int,
+        supportPts: Int,
+        facilitiesPts: Int,
+        equipmentPts: Int,
+        recruitingNilPts: Int,
+        retentionNilPts: Int,
+        staffBuffSummary: String
+    ) {
+        val existingId = uiState.value.budget?.id ?: 0L
+        viewModelScope.launch {
+            dynastyRepo.createOrUpdateBudget(
+                existingId = existingId,
+                seasonYear = seasonYear,
+                totalPoints = totalPoints,
+                staffPts = staffPts,
+                supportPts = supportPts,
+                facilitiesPts = facilitiesPts,
+                equipmentPts = equipmentPts,
+                recruitingNilPts = recruitingNilPts,
+                retentionNilPts = retentionNilPts,
+                staffBuffSummary = staffBuffSummary
+            )
+        }
     }
 
     fun stepBudgetBucket(bucketIndex: Int, deltaPts: Int) {
@@ -93,9 +136,70 @@ class CfbDynastyViewModel(
         viewModelScope.launch { dynastyRepo.updateBudget(updated) }
     }
 
+    fun addNilPlayer(
+        name: String,
+        position: String,
+        isReturning: Boolean,
+        ovrLabel: String,
+        expectedK: Int,
+        offeredK: Int
+    ) {
+        viewModelScope.launch {
+            dynastyRepo.addNilValuation(name, position, isReturning, ovrLabel, expectedK, offeredK)
+        }
+    }
+
     fun stepNilOffer(item: NilValuationEntity, deltaThousands: Int) {
         viewModelScope.launch {
             dynastyRepo.updateNilOffer(item, item.offeredNilThousands + deltaThousands)
+        }
+    }
+
+    fun deleteNilPlayer(item: NilValuationEntity) {
+        viewModelScope.launch { dynastyRepo.deleteNilValuation(item) }
+    }
+
+    fun addRecruit(
+        fullName: String,
+        position: String,
+        starRating: Int,
+        archetype: String,
+        stage: RecruitStage,
+        weeklyHours: Int,
+        maxHoursCap: Int,
+        pipelineTier: Int,
+        dealbreakerName: String,
+        myGrade: SchoolGrade,
+        reqGrade: SchoolGrade,
+        pitchName: String,
+        m1: SchoolGrade,
+        m2: SchoolGrade,
+        m3: SchoolGrade,
+        knownCount: Int,
+        rival: String,
+        leadMarginPts: Int
+    ) {
+        viewModelScope.launch {
+            dynastyRepo.addCustomRecruit(
+                fullName = fullName,
+                position = position,
+                starRating = starRating,
+                archetype = archetype,
+                stage = stage,
+                weeklyHours = weeklyHours,
+                maxHoursCap = maxHoursCap,
+                pipelineTier = pipelineTier,
+                dealbreakerName = dealbreakerName,
+                myDealbreakerGrade = myGrade,
+                requiredDealbreakerGrade = reqGrade,
+                pitchName = pitchName,
+                motivator1 = m1,
+                motivator2 = m2,
+                motivator3 = m3,
+                knownMotivators = knownCount,
+                rivalSchool = rival,
+                leadMarginPts = leadMarginPts
+            )
         }
     }
 
@@ -117,13 +221,19 @@ class CfbDynastyViewModel(
         }
     }
 
+    fun deleteRecruit(recruit: CfbRecruitEntity) {
+        viewModelScope.launch { dynastyRepo.deleteRecruit(recruit) }
+    }
+
     companion object {
-        fun factory(dynastyRepo: DynastyRepository): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    return CfbDynastyViewModel(dynastyRepo) as T
-                }
+        fun factory(
+            prefsRepo: CoachPreferencesRepository,
+            dynastyRepo: DynastyRepository
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return CfbDynastyViewModel(prefsRepo, dynastyRepo) as T
             }
+        }
     }
 }
