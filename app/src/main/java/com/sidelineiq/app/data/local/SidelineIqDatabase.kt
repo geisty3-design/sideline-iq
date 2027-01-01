@@ -49,7 +49,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
         OcrCaptureAuditEntity::class
     ],
     version = 1,
-    exportSchema = true
+    exportSchema = false
 )
 @TypeConverters(SidelineConverters::class)
 abstract class SidelineIqDatabase : RoomDatabase() {

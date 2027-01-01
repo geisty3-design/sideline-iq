@@ -126,11 +126,18 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
 
     LaunchedEffect(activeGame) {
         if (activeSection == BottomNavSection.PROGRAM_OFFICE) {
-            val targetRoute: Any = if (activeGame == GameTitle.CFB_27) CfbDynastyHubRoute else MaddenFranchiseHubRoute
-            navController.navigate(targetRoute) {
-                popUpTo(GameDayRoute) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+            if (activeGame == GameTitle.CFB_27) {
+                navController.navigate(CfbDynastyHubRoute) {
+                    popUpTo<GameDayRoute> { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            } else {
+                navController.navigate(MaddenFranchiseHubRoute) {
+                    popUpTo<GameDayRoute> { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
         }
     }
@@ -147,8 +154,11 @@ fun SidelineIqRootApp(container: SidelineAppContainer) {
                     onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
                     onSelectSection = { section ->
                         if (section == BottomNavSection.PROGRAM_OFFICE) {
-                            val dest: Any = if (activeGame == GameTitle.CFB_27) CfbDynastyHubRoute else MaddenFranchiseHubRoute
-                            navController.navigate(dest) { launchSingleTop = true }
+                            if (activeGame == GameTitle.CFB_27) {
+                                navController.navigate(CfbDynastyHubRoute) { launchSingleTop = true }
+                            } else {
+                                navController.navigate(MaddenFranchiseHubRoute) { launchSingleTop = true }
+                            }
                         }
                     },
                     onOpenTvOcr = { showTvOcrSheet = true },
