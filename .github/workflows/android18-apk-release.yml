@@ -47,9 +47,7 @@ jobs:
 
           cat build.log
           if [ $STATUS -ne 0 ]; then
-            grep -E "^e: |\[ksp\]|FAILURE:|Execution failed|Unresolved|What went wrong:|FAILED|MissingExplicitUriGrant|Bytecode Audit" build.log | head -n 9 | while IFS= read -r line; do
-              echo "::error::${line}"
-            done
+            awk '/^\* What went wrong:/{c=6} c>0{print "::error::"$0; c--; next} /^e: |\[ksp\]|FAILED|MissingExplicitUriGrant|Bytecode Audit/{print "::error::"$0}' build.log | head -n 10
             exit $STATUS
           fi
 
