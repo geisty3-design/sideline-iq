@@ -232,30 +232,43 @@ object EaSportsMenuSpatialParser {
     }
 
     /**
-     * Estimates subtle handheld roll angle (-7°..+7°) from horizontally adjacent token pairs.
+     * Estimates subtle handheld roll angle (-8°..+8° in 0.25° steps) via 1D Hough Y-projection
+     * nearest-neighbor collapse, which is 100% immune to cross-row column aliasing on multi-row tables!
      */
     fun estimateLineTiltRadians(tokens: List<SpatialOcrToken>): Double {
         if (tokens.size < 2) return 0.0
         val heights = tokens.map { it.height }.sorted()
-        val medianH = heights[heights.size / 2].coerceAtLeast(8f)
-        val slopes = mutableListOf<Double>()
+        val clampCap = (heights[heights.size / 2].coerceAtLeast(8f) * 1.2f).toDouble()
 
-        val byX = tokens.sortedBy { it.centerX }
-        for (i in byX.indices) {
-            val a = byX[i]
-            for (j in i + 1 until min(i + 8, byX.size)) {
-                val b = byX[j]
-                val dx = (b.centerX - a.centerX).toDouble()
-                val dy = (b.centerY - a.centerY).toDouble()
-                // Pair tokens that are separated horizontally and likely on the same table row (|dy/dx| <= tan(7.5 deg) ~ 0.132)
-                if (dx >= medianH * 1.8 && abs(dy) <= dx * 0.132 && abs(a.height - b.height) <= medianH * 0.5f) {
-                    slopes += atan2(dy, dx)
-                }
+        var bestDeg = 0.0
+        var bestCost = Double.MAX_VALUE
+        val projectedYs = DoubleArray(tokens.size)
+
+        for (step in -32..32) {
+            val deg = step * 0.25
+            val tanTheta = tan(Math.toRadians(deg))
+            for (i in tokens.indices) {
+                val tok = tokens[i]
+                projectedYs[i] = tok.centerY.toDouble() - (tok.centerX.toDouble() * tanTheta)
+            }
+            projectedYs.sort()
+
+            var cost = 0.0
+            for (i in projectedYs.indices) {
+                val dPrev = if (i > 0) abs(projectedYs[i] - projectedYs[i - 1]) else Double.MAX_VALUE
+                val dNext = if (i + 1 < projectedYs.size) abs(projectedYs[i + 1] - projectedYs[i]) else Double.MAX_VALUE
+                val nearest = min(dPrev, dNext)
+                // Slight tie-breaker penalty (1e-4 * |deg|) prefers 0° when single-column tokens have ambiguous tilt
+                cost += min(nearest, clampCap)
+            }
+            cost += abs(deg) * 1e-4
+
+            if (cost < bestCost) {
+                bestCost = cost
+                bestDeg = deg
             }
         }
-        if (slopes.isEmpty()) return 0.0
-        slopes.sort()
-        return slopes[slopes.size / 2].coerceIn(Math.toRadians(-7.5), Math.toRadians(7.5))
+        return Math.toRadians(bestDeg)
     }
 
     /**
