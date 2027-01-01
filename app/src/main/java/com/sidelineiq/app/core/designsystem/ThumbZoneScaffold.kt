@@ -71,7 +71,9 @@ fun ThumbZoneScaffold(
     onToggleGame: (GameTitle) -> Unit,
     onSelectSection: (BottomNavSection) -> Unit,
     onOpenTvOcr: () -> Unit,
-    waveBadgeLabel: String = "W001",
+    waveBadgeLabel: String = "W005",
+    ltpoBadgeLabel: String = "10Hz LTPO",
+    onThumbTouchActivity: () -> Unit = {},
     hasWaveUpdateReady: Boolean = false,
     onOpenWaveUpdater: () -> Unit = {},
     topReadOnlyHud: @Composable ColumnScope.() -> Unit,
@@ -85,6 +87,7 @@ fun ThumbZoneScaffold(
         modifier = Modifier
             .fillMaxSize()
             .background(OledTrueBlack)
+            .ltpoThumbContactSensor(onThumbTouch = onThumbTouchActivity)
     ) {
         // ==================== TOP 40% READ-ONLY SITUATIONAL HUD ====================
         Column(
@@ -160,13 +163,20 @@ fun ThumbZoneScaffold(
                                     width = 1.5.dp,
                                     color = if (hasWaveUpdateReady) CfbEmerald else SidelineCardBorder
                                 ),
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                             ) {
-                                Text(
-                                    text = waveBadgeLabel,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = waveBadgeLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = ltpoBadgeLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasWaveUpdateReady) Color.Black else HudMutedText
+                                    )
+                                }
                             }
 
                             Button(

@@ -1,0 +1,21 @@
+# [W005.3] Sideline IQ — Tensor G5 ART Ahead-Of-Time (AOT) Baseline Profile Rules
+# Compiled automatically by AGP into assets/dexopt/baseline.prof & baseline.profm inside the APK
+HSPLcom/sidelineiq/app/SidelineIqApplication;->onCreate()V
+HSPLcom/sidelineiq/app/SidelineAppContainer;-><init>(Landroid/app/Application;)V
+HSPLcom/sidelineiq/app/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HLcom/sidelineiq/app/MainActivityKt;->**(**)**
+HLcom/sidelineiq/app/core/designsystem/ThumbZoneScaffoldKt;->**(**)**
+HLcom/sidelineiq/app/core/designsystem/LtpoFramePacingControllerKt;->**(**)**
+HLcom/sidelineiq/app/core/designsystem/LtpoFramePacingStateMachine;->**(**)**
+HLcom/sidelineiq/app/core/designsystem/SidelineHaptics;->**(**)**
+HLcom/sidelineiq/app/core/memory/BitmapLifecycleGuard;->**(**)**
+HLcom/sidelineiq/app/domain/gameday/GameDayCoachingEngines;->**(**)**
+HLcom/sidelineiq/app/domain/cfb27/DynastyAndRecruitingEngines;->**(**)**
+HLcom/sidelineiq/app/domain/madden27/MaddenCapAndDraftEngines;->**(**)**
+HLcom/sidelineiq/app/feature/gameday/GameDayViewModel;->**(**)**
+HLcom/sidelineiq/app/feature/gameday/GameDayScreenKt;->**(**)**
+HLcom/sidelineiq/app/feature/cfb27/CfbDynastyViewModel;->**(**)**
+HLcom/sidelineiq/app/feature/cfb27/CfbDynastyScreenKt;->**(**)**
+HLcom/sidelineiq/app/feature/madden27/MaddenFranchiseViewModel;->**(**)**
+HLcom/sidelineiq/app/feature/madden27/MaddenFranchiseScreenKt;->**(**)**
+HLcom/sidelineiq/app/data/local/SidelineIqDatabase$Companion;->build(Landroid/content/Context;)Lcom/sidelineiq/app/data/local/SidelineIqDatabase;

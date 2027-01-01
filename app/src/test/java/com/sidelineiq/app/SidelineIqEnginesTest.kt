@@ -348,4 +348,35 @@ class SidelineIqEnginesTest {
         assertEquals(1, restored.programs.size)
         assertEquals("Custom User Dynasty", restored.programs.first().teamName)
     }
+
+    @Test
+    fun wave005_ltpoFramePacingAndFourAppMultitaskingSoftMemoryCertification() {
+        val ltpo = com.sidelineiq.app.core.designsystem.LtpoFramePacingStateMachine
+        // [W005.4] Idle HUD drops to 10Hz LTPO; thumb contact ramps immediately to 120Hz; Victory pulse holds 60Hz
+        assertEquals(10f, ltpo.resolveTargetHz(adaptiveEnabled = true, isThumbActiveWindow = false, hasContinuousAlertPulse = false), 0.01f)
+        assertEquals(120f, ltpo.resolveTargetHz(adaptiveEnabled = true, isThumbActiveWindow = true, hasContinuousAlertPulse = false), 0.01f)
+        assertEquals(60f, ltpo.resolveTargetHz(adaptiveEnabled = true, isThumbActiveWindow = false, hasContinuousAlertPulse = true), 0.01f)
+        assertEquals(120f, ltpo.resolveTargetHz(adaptiveEnabled = false, isThumbActiveWindow = false, hasContinuousAlertPulse = false), 0.01f)
+
+        // [W005.7] Certify < 14 MB Android 18 background soft memory budget under simulated 4-app multitasking
+        val passingCert = com.sidelineiq.app.core.memory.BitmapLifecycleGuard.certifyFourAppMultitaskingBudget(
+            cacheDir = null,
+            simulatedRetainedWorkingSetBytesOverride = 8L * 1024L * 1024L // 8.0 MB < 14.0 MB
+        )
+        assertTrue(passingCert.certifiedUnder14Mb)
+        assertEquals(4, passingCert.simulatedConcurrentApps)
+        assertEquals(0, passingCert.coldActivityRecreations)
+
+        val exceedingCert = com.sidelineiq.app.core.memory.BitmapLifecycleGuard.certifyFourAppMultitaskingBudget(
+            cacheDir = null,
+            simulatedRetainedWorkingSetBytesOverride = 15L * 1024L * 1024L // 15.0 MB > 14.0 MB
+        )
+        assertFalse(exceedingCert.certifiedUnder14Mb)
+
+        // Restore healthy certified snapshot
+        com.sidelineiq.app.core.memory.BitmapLifecycleGuard.certifyFourAppMultitaskingBudget(
+            cacheDir = null,
+            simulatedRetainedWorkingSetBytesOverride = 6L * 1024L * 1024L
+        )
+    }
 }

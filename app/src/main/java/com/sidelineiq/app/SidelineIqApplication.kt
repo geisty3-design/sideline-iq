@@ -94,7 +94,7 @@ class SidelineIqApplication : Application() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        BitmapLifecycleGuard.onAndroid18TrimMemory(level)
+        BitmapLifecycleGuard.onAndroid18TrimMemory(level = level, cacheDir = cacheDir)
     }
 
     private fun configureAndroid18DebugStrictMode() {

@@ -16,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -27,6 +28,8 @@ import com.sidelineiq.app.core.designsystem.SidelineErgonomicsConfig
 import com.sidelineiq.app.core.designsystem.SidelineIqTheme
 import com.sidelineiq.app.core.designsystem.ThumbZoneScaffold
 import com.sidelineiq.app.core.designsystem.rememberIsTheaterDarkRoom
+import com.sidelineiq.app.core.designsystem.rememberLtpoFramePacingController
+import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.navigation.CfbDynastyHubRoute
 import com.sidelineiq.app.core.navigation.GameDayRoute
@@ -64,7 +67,6 @@ class MainActivity : ComponentActivity() {
             SidelineIqRootApp(
                 container = container,
                 onReportFullyDrawnReady = {
-                    // [W004.6] Emit Android 18 ReportFullyDrawn startup trace once IO WAL pre-warm & first HUD frame settle
                     runCatching { reportFullyDrawn() }
                 }
             )
@@ -77,13 +79,13 @@ fun SidelineIqRootApp(
     container: SidelineAppContainer,
     onReportFullyDrawnReady: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
 
     val isDbPreWarmed by container.isDatabasePreWarmed.collectAsStateWithLifecycle()
     var hasReportedFullyDrawn by rememberSaveable { mutableStateOf(false) }
 
-    // [W004.6] Tie background Dispatchers.IO database pre-warm completion to ReportFullyDrawn startup tracing
     LaunchedEffect(isDbPreWarmed) {
         if (isDbPreWarmed && !hasReportedFullyDrawn) {
             hasReportedFullyDrawn = true
@@ -103,7 +105,11 @@ fun SidelineIqRootApp(
     val autoTheaterDimming by container.prefsRepository.autoTheaterDimmingFlow.collectAsStateWithLifecycle(
         initialValue = true
     )
+    val ltpoAdaptive120Hz by container.prefsRepository.ltpoAdaptive120HzFlow.collectAsStateWithLifecycle(
+        initialValue = true
+    )
     val isTheaterDarkRoom by rememberIsTheaterDarkRoom(enabled = autoTheaterDimming)
+    val memoryHealth by BitmapLifecycleGuard.health.collectAsStateWithLifecycle()
 
     val gameDayVm: GameDayViewModel = viewModel(
         factory = GameDayViewModel.factory(container.prefsRepository, container.gameDayRepository)
@@ -134,12 +140,18 @@ fun SidelineIqRootApp(
     val ocrState by ocrVm.uiState.collectAsStateWithLifecycle()
     val waveState by waveUpdaterVm.uiState.collectAsStateWithLifecycle()
 
+    // [W005.4] Pixel 10 Pro XL LTPO 10Hz-120Hz Adaptive Frame-Pacing Controller
+    val victoryPulseActive = gameDayState.clockBurnPlan?.canKneelOutImmediately == true
+    val (ltpoTelemetry, notifyThumbTouch) = rememberLtpoFramePacingController(
+        adaptiveEnabled = ltpoAdaptive120Hz,
+        hasContinuousAlertPulse = victoryPulseActive
+    )
+
     var showTvOcrSheet by rememberSaveable { mutableStateOf(false) }
     var showWaveUpdaterSheet by rememberSaveable { mutableStateOf(false) }
     var hasAutoPromptedThisSession by rememberSaveable { mutableStateOf(false) }
     var backupStatusBanner by rememberSaveable { mutableStateOf<String?>(null) }
 
-    // [W004.7] Android 18 ACTION_CREATE_DOCUMENT & ACTION_OPEN_DOCUMENT launchers with explicit URI permission flags
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -186,7 +198,8 @@ fun SidelineIqRootApp(
     val wavePillText = if (hasUpdateReady) {
         "W%03d↑".format(waveState.latestRelease?.remoteWaveNumber ?: (waveState.installedWave + 1))
     } else {
-        "W%03d".format(waveState.installedWave)
+        val star = if (waveState.installedWave > 0 && waveState.installedWave % 5 == 0) "★" else ""
+        "W%03d%s".format(waveState.installedWave, star)
     }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -242,6 +255,8 @@ fun SidelineIqRootApp(
                     },
                     onOpenTvOcr = { showTvOcrSheet = true },
                     waveBadgeLabel = wavePillText,
+                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
+                    onThumbTouchActivity = notifyThumbTouch,
                     hasWaveUpdateReady = hasUpdateReady,
                     onOpenWaveUpdater = { showWaveUpdaterSheet = true },
                     topReadOnlyHud = { GameDayTopReadOnlyHud(state = gameDayState) },
@@ -294,6 +309,8 @@ fun SidelineIqRootApp(
                     },
                     onOpenTvOcr = { showTvOcrSheet = true },
                     waveBadgeLabel = wavePillText,
+                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
+                    onThumbTouchActivity = notifyThumbTouch,
                     hasWaveUpdateReady = hasUpdateReady,
                     onOpenWaveUpdater = { showWaveUpdaterSheet = true },
                     topReadOnlyHud = { CfbDynastyTopReadOnlyHud(state = cfbState) },
@@ -332,6 +349,8 @@ fun SidelineIqRootApp(
                     },
                     onOpenTvOcr = { showTvOcrSheet = true },
                     waveBadgeLabel = wavePillText,
+                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
+                    onThumbTouchActivity = notifyThumbTouch,
                     hasWaveUpdateReady = hasUpdateReady,
                     onOpenWaveUpdater = { showWaveUpdaterSheet = true },
                     topReadOnlyHud = { MaddenFranchiseTopReadOnlyHud(state = maddenState) },
@@ -356,14 +375,13 @@ fun SidelineIqRootApp(
         }
 
         if (showTvOcrSheet) {
-            val ctx = androidx.compose.ui.platform.LocalContext.current
             TvOcrBottomSheet(
                 state = ocrState,
                 onDismiss = { showTvOcrSheet = false },
                 onSelectTarget = ocrVm::selectTarget,
                 onSelectZoom = ocrVm::setOpticalZoom,
                 onImageCaptured = ocrVm::processCameraXCapture,
-                onPhotoPicked = { uri -> ocrVm.processPhotoPickerUri(ctx, uri) },
+                onPhotoPicked = { uri -> ocrVm.processPhotoPickerUri(context, uri) },
                 onStepRowMetric = ocrVm::stepStagedRowMetric,
                 onEditRowText = ocrVm::editStagedRowText,
                 onCommitStagedRows = {
@@ -378,12 +396,21 @@ fun SidelineIqRootApp(
                 leftHandedGrip = leftHandedGrip,
                 rapidSnap64Dp = rapidSnap64Dp,
                 autoTheaterDimming = autoTheaterDimming,
+                ltpoAdaptive120Hz = ltpoAdaptive120Hz,
+                ltpoModeBadge = ltpoTelemetry.modeBadge,
+                memoryHealth = memoryHealth,
                 backupStatusBanner = backupStatusBanner,
                 onDismiss = { showWaveUpdaterSheet = false },
                 onToggleAutoUpdate = waveUpdaterVm::setAutoUpdateEnabled,
                 onToggleLeftHandedGrip = { scope.launch { container.prefsRepository.setLeftHandedGrip(it) } },
                 onToggleRapidSnap64Dp = { scope.launch { container.prefsRepository.setRapidSnap64DpMode(it) } },
                 onToggleAutoTheaterDimming = { scope.launch { container.prefsRepository.setAutoTheaterDimming(it) } },
+                onToggleLtpoAdaptive120Hz = { scope.launch { container.prefsRepository.setLtpoAdaptive120Hz(it) } },
+                onRunMultitaskingCertification = {
+                    scope.launch(Dispatchers.IO) {
+                        BitmapLifecycleGuard.certifyFourAppMultitaskingBudget(cacheDir = context.cacheDir)
+                    }
+                },
                 onExportJsonBackup = {
                     exportBackupLauncher.launch(SidelineDatabaseBackupManager.buildCreateBackupDocumentIntent())
                 },

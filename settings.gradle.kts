@@ -21,4 +21,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "SidelineIQ"
-include(":app")
+include(":app", ":baselineprofile")

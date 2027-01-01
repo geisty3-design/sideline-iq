@@ -32,6 +32,7 @@ import com.sidelineiq.app.core.designsystem.SidelineCard
 import com.sidelineiq.app.core.designsystem.SidelineCardBorder
 import com.sidelineiq.app.core.designsystem.SidelineHapticCue
 import com.sidelineiq.app.core.designsystem.TacticalAmber
+import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 
 @Composable
 fun WaveUpdateBottomSheet(
@@ -39,12 +40,17 @@ fun WaveUpdateBottomSheet(
     leftHandedGrip: Boolean,
     rapidSnap64Dp: Boolean,
     autoTheaterDimming: Boolean,
+    ltpoAdaptive120Hz: Boolean,
+    ltpoModeBadge: String,
+    memoryHealth: BitmapLifecycleGuard.MemoryHealthSnapshot,
     backupStatusBanner: String?,
     onDismiss: () -> Unit,
     onToggleAutoUpdate: (Boolean) -> Unit,
     onToggleLeftHandedGrip: (Boolean) -> Unit,
     onToggleRapidSnap64Dp: (Boolean) -> Unit,
     onToggleAutoTheaterDimming: (Boolean) -> Unit,
+    onToggleLtpoAdaptive120Hz: (Boolean) -> Unit,
+    onRunMultitaskingCertification: () -> Unit,
     onExportJsonBackup: () -> Unit,
     onRestoreJsonBackup: () -> Unit,
     onWipeAllLocalData: () -> Unit,
@@ -67,23 +73,33 @@ fun WaveUpdateBottomSheet(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val majorLabel = if (state.installedMajorUpgrade > 0) {
+                " • MAJOR UPGRADE #%02d".format(state.installedMajorUpgrade)
+            } else ""
             Text(
-                text = "100-WAVE OTA, ERGONOMICS & JSON VAULT",
+                text = "100-WAVE OTA & ANDROID 18 ENGINE$majorLabel",
                 style = MaterialTheme.typography.titleMedium,
                 color = CfbEmerald
             )
             Text(
-                text = "Installed: Wave %03d • %s (%s)\nSource: github.com/%s".format(
+                text = "Installed: Wave %03d • %s (%s)\nLTPO Display: %s • Source: github.com/%s".format(
                     state.installedWave,
                     state.installedWaveTitle,
                     state.installedVersionName,
+                    ltpoModeBadge,
                     state.githubRepo
                 ),
                 style = MaterialTheme.typography.labelSmall,
                 color = HudMutedText
             )
 
-            // Wave 001 Ergonomic Controls ([W001.1], [W001.3], [W001.5])
+            // [W005.4] Pixel 10 Pro XL LTPO 10Hz Idle / 120Hz Active Thumb Contact Pacing
+            SettingSwitchCard(
+                title = "LTPO 10Hz Idle / 120Hz Thumb Pacing [W005.4]",
+                subtitle = "Drops idle Top 40% HUD to 10Hz between snaps and ramps to 120Hz on thumb contact ($ltpoModeBadge).",
+                checked = ltpoAdaptive120Hz,
+                onCheckedChange = onToggleLtpoAdaptive120Hz
+            )
             SettingSwitchCard(
                 title = "Left-Handed Controller Grip Mirror [W001.1]",
                 subtitle = "Mirrors bottom thumb bar & primary buttons toward your left thumb arc.",
@@ -108,6 +124,36 @@ fun WaveUpdateBottomSheet(
                 checked = state.autoUpdateEnabled,
                 onCheckedChange = onToggleAutoUpdate
             )
+
+            // [W005.7] Android 18 <14 MB 4-App Multitasking Soft-Memory Certification Card
+            val cert = memoryHealth.latestCertification
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = SidelineCard,
+                border = BorderStroke(1.2.dp, if (cert.certifiedUnder14Mb) CfbEmerald else AlertCrimson),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = cert.badgeSummary,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (cert.certifiedUnder14Mb) CfbEmerald else AlertCrimson
+                    )
+                    Text(
+                        text = "Active Bitmaps: ${memoryHealth.activeBitmaps} • Recycled Frames: ${memoryHealth.totalFramesRecycled} • Trim Cycles: ${memoryHealth.trimEventsHandled}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HudMutedText
+                    )
+                    BigThumbButton(
+                        text = "Verify 4-App <14 MB Soft Budget [W005.7]",
+                        subLabel = "Simulates Android 18 background trim & certifies 0 cold reloads",
+                        onClick = onRunMultitaskingCertification,
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = OledTrueBlack,
+                        contentColor = CfbEmerald
+                    )
+                }
+            }
 
             val accent = when (state.stage) {
                 OtaStage.READY_TO_INSTALL, OtaStage.UPDATE_AVAILABLE -> TacticalAmber
@@ -212,7 +258,6 @@ fun WaveUpdateBottomSheet(
                 contentColor = Color.White
             )
 
-            // [W004.7] Exported JSON Backup / Restore of the entire Room WAL database via Android 18 ACTION_CREATE_DOCUMENT
             backupStatusBanner?.let { banner ->
                 Surface(
                     shape = RoundedCornerShape(12.dp),

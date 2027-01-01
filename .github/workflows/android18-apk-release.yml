@@ -35,31 +35,19 @@ jobs:
           unzip -q /tmp/gradle-8.13.zip -d /tmp/gradle-dist
           echo "/tmp/gradle-dist/gradle-8.13/bin" >> "$GITHUB_PATH"
 
-      - name: Run Unit Tests & Assemble OTA-Signed Pixel 10 Pro XL APK
+      - name: Run Unit Tests, API 38 Bytecode/URI Gates, BaselineProfile Compile & OTA APK Build
         shell: bash
         run: |
           set +e
-          echo "=== Attempt 1: Android 18 Preview SDK (compileSdkPreview=Dev, buildTools=37.0.2) ==="
-          gradle testDebugUnitTest assembleDebug \
-            -Psideline.sdkChannel=preview \
-            -Psideline.buildTools=37.0.2 \
+          echo "=== Wave 005+ Build: SDK 38 / Build-Tools 38.0.0 Default with Automated SDK Rollback ==="
+          gradle :app:testDebugUnitTest :app:verifyAndroid18Compliance :baselineprofile:compileDebugKotlin :app:assembleDebug \
             -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
             --no-daemon > build.log 2>&1
           STATUS=$?
 
-          if [ $STATUS -ne 0 ]; then
-            echo "::warning::Android 18 Preview channel returned $STATUS under AGP 8.12; building universal API 36+ (Android 16/17/18 Beta compatible) APK..."
-            gradle testDebugUnitTest assembleDebug \
-              -Psideline.sdkChannel=local36 \
-              -Psideline.buildTools=35.0.0 \
-              -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
-              --no-daemon > build.log 2>&1
-            STATUS=$?
-          fi
-
           cat build.log
           if [ $STATUS -ne 0 ]; then
-            grep -E "^e: |\[ksp\]|FAILURE:|Execution failed|Unresolved|What went wrong:|FAILED" build.log | head -n 9 | while IFS= read -r line; do
+            grep -E "^e: |\[ksp\]|FAILURE:|Execution failed|Unresolved|What went wrong:|FAILED|MissingExplicitUriGrant|Bytecode Audit" build.log | head -n 9 | while IFS= read -r line; do
               echo "::error::${line}"
             done
             exit $STATUS
@@ -78,6 +66,7 @@ jobs:
         run: |
           WAVE_NUM=$(grep '^wave.number=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
           WAVE_START=$(grep '^wave.rangeStart=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
+          MAJOR_NUM=$(grep '^wave.majorUpgrade=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
           WAVE_TITLE=$(grep '^wave.title=' wave.properties | cut -d'=' -f2-)
           WAVE_PAD=$(printf "%03d" "${WAVE_NUM:-0}")
           START_NUM="${WAVE_START:-$WAVE_NUM}"
@@ -86,6 +75,10 @@ jobs:
           NOTES_FILE="release_notes.md"
           {
             echo "## Sideline IQ — Wave ${WAVE_PAD}: ${WAVE_TITLE}"
+            if [ "${MAJOR_NUM:-0}" -gt 0 ]; then
+              echo ""
+              echo "> **MAJOR UPGRADE #$(printf "%02d" "$MAJOR_NUM") MILESTONE RELEASE**"
+            fi
             echo ""
             echo "- **Direct Phone Download & In-App Auto-OTA Asset:** \`sideline-iq-pixel10proxl.apk\`"
             echo "- **OTA Version Code:** \`$((10000 + WAVE_NUM * 100 + GITHUB_RUN_NUMBER))\` (Signed with persistent OTA key — upgrades in-place with lossless Room WAL migration)"
@@ -97,7 +90,7 @@ jobs:
                 echo ""
               done
             else
-              echo "Includes Milestones 1–4 (Game-Day HUD, CFB 27 Dynasty & Smart NIL, Madden 27 Front Office & Webhook, 5x Telephoto Couch-to-TV OCR) + In-App GitHub Wave Auto-Updater."
+              echo "Includes Milestones 1–4 + In-App GitHub Wave Auto-Updater."
             fi
           } > "$NOTES_FILE"
 

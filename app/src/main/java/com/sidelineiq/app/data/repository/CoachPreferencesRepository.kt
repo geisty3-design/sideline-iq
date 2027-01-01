@@ -32,7 +32,8 @@ data class CoachPreferencesSnapshot(
     val stadiumWindMph: Int = 0,
     val windAxis: WindVectorAxis = WindVectorAxis.HEAD_OR_TAIL,
     val isPostseasonRules: Boolean = false,
-    val accelClockRunoff: AcceleratedClockRunoff = AcceleratedClockRunoff.OFF
+    val accelClockRunoff: AcceleratedClockRunoff = AcceleratedClockRunoff.OFF,
+    val ltpoAdaptive120Hz: Boolean = true
 )
 
 class CoachPreferencesRepository(private val context: Context) {
@@ -65,6 +66,9 @@ class CoachPreferencesRepository(private val context: Context) {
 
         // Wave 003 Improvements: Accelerated Clock Runoff (10s / 15s / 20s / Off)
         val ACCEL_CLOCK_RUNOFF = stringPreferencesKey("wave003_accel_clock_runoff")
+
+        // Wave 005 [MAJOR UPGRADE #01]: LTPO 10Hz Idle / 120Hz Thumb Adaptive Frame Pacing
+        val LTPO_ADAPTIVE_120HZ = booleanPreferencesKey("wave005_ltpo_adaptive_10_120hz")
     }
 
     // [W004.4] distinctUntilChanged() guards on every preference pipeline prevent redundant Top 40% HUD recompositions
@@ -123,6 +127,10 @@ class CoachPreferencesRepository(private val context: Context) {
         AcceleratedClockRunoff.entries.firstOrNull { it.name == raw } ?: AcceleratedClockRunoff.OFF
     }.distinctUntilChanged()
 
+    val ltpoAdaptive120HzFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
+        prefs[Keys.LTPO_ADAPTIVE_120HZ] ?: true
+    }.distinctUntilChanged()
+
     val lastGameDayTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_GAMEDAY_TAB] }.distinctUntilChanged()
     val lastCfbTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_CFB_TAB] }.distinctUntilChanged()
     val lastMaddenTabFlow: Flow<String?> = context.sidelineDataStore.data.map { it[Keys.LAST_MADDEN_TAB] }.distinctUntilChanged()
@@ -141,7 +149,8 @@ class CoachPreferencesRepository(private val context: Context) {
             stadiumWindMph = (prefs[Keys.STADIUM_WIND_MPH] ?: 0).coerceIn(-20, 20),
             windAxis = WindVectorAxis.entries.firstOrNull { it.name == prefs[Keys.STADIUM_WIND_AXIS] } ?: WindVectorAxis.HEAD_OR_TAIL,
             isPostseasonRules = prefs[Keys.POSTSEASON_OT_RULES] ?: false,
-            accelClockRunoff = AcceleratedClockRunoff.entries.firstOrNull { it.name == prefs[Keys.ACCEL_CLOCK_RUNOFF] } ?: AcceleratedClockRunoff.OFF
+            accelClockRunoff = AcceleratedClockRunoff.entries.firstOrNull { it.name == prefs[Keys.ACCEL_CLOCK_RUNOFF] } ?: AcceleratedClockRunoff.OFF,
+            ltpoAdaptive120Hz = prefs[Keys.LTPO_ADAPTIVE_120HZ] ?: true
         )
     }
 
@@ -159,6 +168,7 @@ class CoachPreferencesRepository(private val context: Context) {
             prefs[Keys.STADIUM_WIND_AXIS] = snapshot.windAxis.name
             prefs[Keys.POSTSEASON_OT_RULES] = snapshot.isPostseasonRules
             prefs[Keys.ACCEL_CLOCK_RUNOFF] = snapshot.accelClockRunoff.name
+            prefs[Keys.LTPO_ADAPTIVE_120HZ] = snapshot.ltpoAdaptive120Hz
             prefs[Keys.WAVE1_PREMADE_DATA_PURGED] = true
         }
     }
@@ -224,6 +234,10 @@ class CoachPreferencesRepository(private val context: Context) {
 
     suspend fun setAccelClockRunoff(runoff: AcceleratedClockRunoff) {
         context.sidelineDataStore.edit { it[Keys.ACCEL_CLOCK_RUNOFF] = runoff.name }
+    }
+
+    suspend fun setLtpoAdaptive120Hz(enabled: Boolean) {
+        context.sidelineDataStore.edit { it[Keys.LTPO_ADAPTIVE_120HZ] = enabled }
     }
 
     suspend fun setLastGameDayTab(tabName: String) {
