@@ -62,10 +62,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          WAVE_NUM=$(grep '^wave.number=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
-          WAVE_START=$(grep '^wave.rangeStart=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
-          MAJOR_NUM=$(grep '^wave.majorUpgrade=' wave.properties | cut -d'=' -f2 | tr -d '[:space:]')
-          WAVE_TITLE=$(grep '^wave.title=' wave.properties | cut -d'=' -f2-)
+          WAVE_NUM=$( (grep '^wave.number=' wave.properties || true) | cut -d'=' -f2 | tr -d '[:space:]')
+          WAVE_START=$( (grep '^wave.rangeStart=' wave.properties || true) | cut -d'=' -f2 | tr -d '[:space:]')
+          MAJOR_NUM=$( (grep '^wave.majorUpgrade=' wave.properties || true) | cut -d'=' -f2 | tr -d '[:space:]')
+          WAVE_TITLE=$( (grep '^wave.title=' wave.properties || true) | cut -d'=' -f2-)
           WAVE_PAD=$(printf "%03d" "${WAVE_NUM:-0}")
           START_NUM="${WAVE_START:-$WAVE_NUM}"
           TAG="wave-${WAVE_PAD}-b${GITHUB_RUN_NUMBER}"
