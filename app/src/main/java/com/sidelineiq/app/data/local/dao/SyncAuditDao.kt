@@ -35,4 +35,14 @@ interface SyncAuditDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllOcrAudits(audits: List<OcrCaptureAuditEntity>)
+
+    // [W009.6] Offline metadata-hashed captures queued for Wi-Fi cloud re-parse
+    @Query("SELECT COUNT(*) FROM ocr_capture_audits WHERE pendingWifiCloudReparse = 1")
+    fun observePendingOfflineCount(): Flow<Int>
+
+    @Query("SELECT * FROM ocr_capture_audits WHERE pendingWifiCloudReparse = 1 ORDER BY capturedAtEpochMs ASC")
+    suspend fun getPendingOfflineCloudAudits(): List<OcrCaptureAuditEntity>
+
+    @Query("UPDATE ocr_capture_audits SET pendingWifiCloudReparse = 0, queuedFramePath = '', extractorEngine = :updatedEngine WHERE id = :auditId")
+    suspend fun markOfflineAuditReparsed(auditId: Long, updatedEngine: String)
 }

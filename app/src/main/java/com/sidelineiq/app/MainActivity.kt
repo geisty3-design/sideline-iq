@@ -500,15 +500,27 @@ fun SidelineIqRootApp(
         if (showTvOcrSheet) {
             TvOcrBottomSheet(
                 state = ocrState,
-                onDismiss = { showTvOcrSheet = false },
+                onDismiss = {
+                    ocrVm.onSheetDismissed(context.cacheDir)
+                    showTvOcrSheet = false
+                },
                 onSelectTarget = ocrVm::selectTarget,
+                onSelectSourceMode = ocrVm::selectCaptureSourceMode,
                 onSelectZoom = ocrVm::setOpticalZoom,
-                onImageCaptured = ocrVm::processCameraXCapture,
-                onPhotoPicked = { uri -> ocrVm.processPhotoPickerUri(context, uri) },
+                onToggleBatchMultiSnap = ocrVm::toggleBatchMultiSnap,
+                onClearBatchQueue = ocrVm::clearBatchQueue,
+                onSaveKeystoreApiKey = ocrVm::saveKeystoreGeminiApiKey,
+                onToggleOfflineWifiReparse = ocrVm::setOfflineWifiCloudReparse,
+                onReparseOfflineQueueNow = { ocrVm.reparsePendingOfflineQueueOnWifi(context) },
+                onImageCaptured = { proxy -> ocrVm.processCameraXCapture(context, proxy) },
+                onPhotosPicked = { uris -> ocrVm.processPhotoPickerUris(context, uris) },
                 onStepRowMetric = ocrVm::stepStagedRowMetric,
                 onEditRowText = ocrVm::editStagedRowText,
                 onCommitStagedRows = {
-                    ocrVm.commitStagedRowsToRoom { showTvOcrSheet = false }
+                    ocrVm.commitStagedRowsToRoom {
+                        ocrVm.onSheetDismissed(context.cacheDir)
+                        showTvOcrSheet = false
+                    }
                 }
             )
         }

@@ -67,6 +67,10 @@ object SidelineMediaStore {
             val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                 decoder.isMutableRequired = false
+                // [W008.6] Force SDR sRGB tone-mapping on Ultra HDR (JPEG_R) and 10-bit HEIC console/TV photos
+                runCatching {
+                    decoder.setTargetColorSpace(android.graphics.ColorSpace.get(android.graphics.ColorSpace.Named.SRGB))
+                }
                 val w = info.size.width
                 val h = info.size.height
                 val longest = max(w, h)

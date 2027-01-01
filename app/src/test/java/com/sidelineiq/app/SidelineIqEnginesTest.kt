@@ -572,4 +572,182 @@ class SidelineIqEnginesTest {
         assertEquals(8, edgeEntity.totalTackles)
         assertEquals(20, edgeEntity.sacksTenths) // 2.0 sacks = 20 tenths
     }
+
+    @Test
+    fun wave007_spatialTiltClustering136FbsLevenshteinPitchGradesAndBoxScore() {
+        val parser = com.sidelineiq.app.data.ocr.EaSportsMenuSpatialParser
+        // [W007.2] Complete 136-team FBS dictionary verification
+        assertEquals(136, parser.ALL_136_FBS_SCHOOLS.size)
+        assertEquals(136, parser.ALL_136_FBS_SCHOOLS.distinct().size)
+        assertEquals("Ohio State", parser.matchClosestFbsSchool("0hio Stste")?.canonicalSchool)
+        assertEquals("Alabama", parser.matchClosestFbsSchool("Alabarna")?.canonicalSchool)
+        assertEquals("Texas A&M", parser.matchClosestFbsSchool("TAMU")?.canonicalSchool)
+        assertEquals("Delaware", parser.matchClosestFbsSchool("Delware")?.canonicalSchool)
+
+        // [W007.1] Tilt-compensated X/Y bounding-box row clustering under +4.0° handheld couch tilt
+        // At x = 1000px, tan(4°) * 1000 = +69.9px vertical drift — naive Y clustering would merge Row 1 right col into Row 2!
+        val tan4 = kotlin.math.tan(Math.toRadians(4.0)).toFloat()
+        fun tiltedToken(text: String, x: Float, baseRowY: Float, conf: Float = 0.91f) =
+            com.sidelineiq.app.data.ocr.EaSportsMenuSpatialParser.SpatialOcrToken(
+                text = text,
+                left = x,
+                top = baseRowY + x * tan4 - 12f,
+                right = x + 90f,
+                bottom = baseRowY + x * tan4 + 12f,
+                confidence = conf
+            )
+
+        val tokens = listOf(
+            tiltedToken("Jeremiah", 60f, 100f),
+            tiltedToken("WR", 480f, 100f),
+            tiltedToken("5", 980f, 100f, conf = 0.94f),
+            tiltedToken("Caleb", 60f, 155f),
+            tiltedToken("FS", 480f, 155f),
+            tiltedToken("4", 980f, 155f, conf = 0.72f)
+        )
+        val clustered = parser.clusterSpatialRows(tokens)
+        assertEquals(2, clustered.size)
+        assertEquals("Jeremiah WR 5", clustered[0].joinedLine)
+        assertEquals("Caleb FS 4", clustered[1].joinedLine)
+        // [W007.6] Confidence < 0.78 triggers amber low-confidence verification flag
+        assertTrue(!clustered[0].hasLowConfidenceCell)
+        assertTrue(clustered[1].hasLowConfidenceCell)
+
+        // [W007.3] Fuzzy position & Madden 27 dev-trait token normalizer
+        assertEquals(com.sidelineiq.app.core.model.MaddenDevTrait.X_FACTOR, parser.normalizeMaddenDevTrait("Micah Parsons EDGE 97 SSXF"))
+        assertEquals(com.sidelineiq.app.core.model.MaddenDevTrait.SUPERSTAR, parser.normalizeMaddenDevTrait("Jalen Carter DT 92 S-STAR"))
+        assertEquals("CB", parser.normalizePositionToken("C8"))
+        assertEquals("OT", parser.normalizePositionToken("0T"))
+
+        // [W007.4] CFB 27 Recruiting Pitch letter-grade pill parser
+        val grades = parser.extractCfbPitchGrades("Hard Sell A+ A- B+ vs Bama")
+        assertEquals(
+            listOf(
+                com.sidelineiq.app.core.model.SchoolGrade.A_PLUS,
+                com.sidelineiq.app.core.model.SchoolGrade.A_MINUS,
+                com.sidelineiq.app.core.model.SchoolGrade.B_PLUS
+            ),
+            grades
+        )
+
+        // [W007.5] Quarter-by-quarter box-score parser & 2nd-half momentum / drive efficiency summary
+        val box = parser.parseQuarterByQuarterBoxScore(
+            """
+            TEAM Q1 Q2 Q3 Q4 TOTAL
+            Texas 7 10 7 14 38
+            Georgia 3 14 7 7 31
+            """.trimIndent()
+        )
+        assertTrue(box != null)
+        assertEquals(38, box!!.myTeamLine.total)
+        assertEquals(31, box.opponentLine.total)
+        assertEquals(7, box.secondHalfMomentumDelta) // Texas 21 vs Georgia 14 in 2H = +7
+    }
+
+    @Test
+    fun wave008_android18EmbeddedPickerConsole16x9And60sTempCacheSweep() {
+        // [W008.2]..[W008.4] Verify EmbeddedPhotoPickerFeatureInfo configuration audit invariants
+        val cfg = com.sidelineiq.app.data.ocr.Android18PhotoPickerCompat.expectedWave008ConfigAudit(4)
+        assertTrue(cfg.cameraButtonEnabled)
+        assertTrue(!cfg.searchBarVisibleInExpandedMode)
+        assertEquals(listOf("NAV_TAB_PHOTOS", "NAV_TAB_COLLECTIONS"), cfg.allowedTabs)
+
+        // [W008.5] & [W008.6] PS5 / Xbox Series X 4K 16:9 direct capture & Ultra HDR / 10-bit HEIC detection
+        val ps5Heic = com.sidelineiq.app.data.ocr.Android18PhotoPickerCompat.classifyPickerMediaSource(
+            mimeType = "image/heic",
+            width = 3840,
+            height = 2160,
+            wasWideGamutOrHdr = true
+        )
+        assertTrue(ps5Heic.isDirect16x9ConsoleScreenshot)
+        assertTrue(ps5Heic.skipPerspectiveWarp)
+        assertTrue(ps5Heic.isUltraHdrOrWideGamutInput)
+
+        // [W008.7] Auto-purge temporary cache files under cacheDir/tv_ocr/ older than 60 seconds
+        val tmpCache = kotlin.io.path.createTempDirectory("sideline_w008_cache").toFile()
+        try {
+            val ocrDir = java.io.File(tmpCache, "tv_ocr").apply { mkdirs() }
+            val now = 1_800_000_000_000L
+            val expiredCrop = java.io.File(ocrDir, "crop_old.jpg").apply {
+                writeText("expired")
+                setLastModified(now - 75_000L) // 75s old (> 60s threshold)
+            }
+            val freshCrop = java.io.File(ocrDir, "crop_fresh.jpg").apply {
+                writeText("fresh")
+                setLastModified(now - 15_000L) // 15s old (< 60s threshold)
+            }
+
+            val purged = com.sidelineiq.app.core.memory.BitmapLifecycleGuard.sweepExpiredOcrCacheFiles(
+                cacheDir = tmpCache,
+                maxAgeMs = 60_000L,
+                nowEpochMs = now
+            )
+            assertEquals(1, purged)
+            assertTrue(!expiredCrop.exists())
+            assertTrue(freshCrop.exists())
+        } finally {
+            tmpCache.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun wave009_bezelCropKeystoreAes256GcmStreamingStepDeltaAndStoreFalse() {
+        // [W009.1] Inactive black TV bezel margin auto-cropper (~38% token reduction)
+        val w = 160
+        val h = 90
+        val bezelFrame = IntArray(w * h) { idx ->
+            val x = idx % w
+            val y = idx / w
+            // Active illuminated TV sits inside central ~78% x 78% (~61% area -> ~39% bezel savings!)
+            val insideTv = x in 18 until 142 && y in 10 until 80
+            val v = if (insideTv) 150 else 8
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        val crop = com.sidelineiq.app.data.ocr.TvImagePreProcessor.detectActiveTvBezelCropBounds(bezelFrame, w, h)
+        assertTrue("Expected >= 30% bezel trim token savings, got ${crop.bezelTrimSavedPct}%", crop.bezelTrimSavedPct in 30..48)
+
+        val fullTokens = com.sidelineiq.app.data.ocr.TvScreenStructuredExtractor.estimateHeliumTokenCount(1920, 1080, 260, 300)
+        val croppedTokens = com.sidelineiq.app.data.ocr.TvScreenStructuredExtractor.estimateHeliumTokenCount(1490, 840, 260, 300)
+        assertTrue(croppedTokens < fullTokens)
+
+        // [W009.6] Deterministic SHA-256 frame hash for offline Airplane-Mode queue
+        val shaA = com.sidelineiq.app.data.ocr.TvImagePreProcessor.computeFrameSha256(bezelFrame, w, h)
+        val shaB = com.sidelineiq.app.data.ocr.TvImagePreProcessor.computeFrameSha256(bezelFrame, w, h)
+        assertEquals(32, shaA.length)
+        assertEquals(shaA, shaB)
+
+        // [W009.2] AES-256-GCM authenticated encryption & tamper rejection
+        val keyGen = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }
+        val secretKey = keyGen.generateKey()
+        val encrypted = com.sidelineiq.app.core.security.HardwareKeystoreApiKeyVault.encryptWithSecretKey(
+            plaintext = "AIzaSy_TestHeliumKey_Pixel10ProXL",
+            secretKey = secretKey
+        )
+        assertTrue(encrypted.ciphertextBase64 != "AIzaSy_TestHeliumKey_Pixel10ProXL")
+        val decrypted = com.sidelineiq.app.core.security.HardwareKeystoreApiKeyVault.decryptWithSecretKey(encrypted, secretKey)
+        assertEquals("AIzaSy_TestHeliumKey_Pixel10ProXL", decrypted)
+
+        // [W009.3], [W009.4], & [W009.7] store=false enforcement, 3,500ms RTT cap, and streaming step.delta partial row preview
+        assertEquals(3_500L, com.sidelineiq.app.data.ocr.TvScreenStructuredExtractor.CLOUD_RTT_FALLBACK_TIMEOUT_MS)
+        val payload = com.sidelineiq.app.data.ocr.TvScreenStructuredExtractor.buildHeliumInteractionsPayload(
+            jpegBase64 = "dGVzdA==",
+            target = com.sidelineiq.app.core.model.OcrScreenTarget.RECRUIT_BOARD,
+            stream = true
+        )
+        assertTrue(payload.contains("\"store\": false"))
+        assertTrue(payload.contains("\"stream\": true"))
+
+        // Simulate streaming SSE step.delta where Row #1 completes while Row #2 is still mid-object!
+        val acc = StringBuilder()
+        val sseChunk1 = """data: {"type":"step.delta","delta":{"text":"[{\"primaryLabel\":\"DJ Lagway\",\"positionOrTag\":\"QB\",\"numericMetricA\":5,\"numericMetricB\":50,\"rawNotes\":\"Florida A+ A B+\",\"confidence\":0.94},{\"primaryLabel\":\"Incomp"}}"""
+        val partialAfterChunk1 = com.sidelineiq.app.data.ocr.TvScreenStructuredExtractor.appendStreamingSseEventAndExtractPartialRows(
+            sseLine = sseChunk1,
+            accumulatedModelText = acc,
+            target = com.sidelineiq.app.core.model.OcrScreenTarget.RECRUIT_BOARD
+        )
+        assertEquals(1, partialAfterChunk1.size)
+        assertEquals("DJ Lagway", partialAfterChunk1[0].primaryLabel)
+        assertEquals("Florida", partialAfterChunk1[0].matchedFbsRival)
+        assertEquals(listOf("A+", "A", "B+"), partialAfterChunk1[0].extractedPitchGrades)
+    }
 }

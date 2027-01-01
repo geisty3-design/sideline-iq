@@ -1,6 +1,7 @@
 package com.sidelineiq.app.data.local.entity
 
 import androidx.compose.runtime.Immutable
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -47,5 +48,13 @@ data class OcrCaptureAuditEntity(
     val extractedRowCount: Int,
     val bitmapReleasedBytes: Long,
     val softLimitCompliant: Boolean,
+    // [W009.5] Per-capture token usage & latency telemetry + [W009.1] bezel trim %
+    @ColumnInfo(defaultValue = "0") val estimatedTokens: Int = 0,
+    @ColumnInfo(defaultValue = "0") val latencyMs: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val bezelTrimSavedPct: Int = 0,
+    // [W009.6] Offline metadata SHA-256 hash & Wi-Fi reconnect re-parse queue
+    @ColumnInfo(defaultValue = "") val frameSha256: String = "",
+    @ColumnInfo(defaultValue = "0") val pendingWifiCloudReparse: Boolean = false,
+    @ColumnInfo(defaultValue = "") val queuedFramePath: String = "",
     val capturedAtEpochMs: Long = System.currentTimeMillis()
 )

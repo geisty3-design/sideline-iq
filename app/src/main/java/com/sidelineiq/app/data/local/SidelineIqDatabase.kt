@@ -54,7 +54,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
         PlayerStatLineEntity::class,
         CustomSpreadsheetRowEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 @TypeConverters(SidelineConverters::class)
@@ -192,6 +192,18 @@ abstract class SidelineIqDatabase : RoomDatabase() {
             }
         }
 
+        // [W009.5] & [W009.6] Lossless v4 -> v5 migration adding token/latency telemetry, bezel trim %, and offline Wi-Fi reparse queue
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `ocr_capture_audits` ADD COLUMN `estimatedTokens` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `ocr_capture_audits` ADD COLUMN `latencyMs` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `ocr_capture_audits` ADD COLUMN `bezelTrimSavedPct` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `ocr_capture_audits` ADD COLUMN `frameSha256` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `ocr_capture_audits` ADD COLUMN `pendingWifiCloudReparse` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `ocr_capture_audits` ADD COLUMN `queuedFramePath` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun build(context: Context): SidelineIqDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -199,7 +211,7 @@ abstract class SidelineIqDatabase : RoomDatabase() {
                 "sideline_iq_v1.db"
             )
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

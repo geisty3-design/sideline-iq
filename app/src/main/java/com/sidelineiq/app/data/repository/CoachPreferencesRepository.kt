@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.sidelineiq.app.core.model.AcceleratedClockRunoff
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.model.WindVectorAxis
+import com.sidelineiq.app.core.security.HardwareKeystoreApiKeyVault
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -34,6 +35,7 @@ data class CoachPreferencesSnapshot(
     val isPostseasonRules: Boolean = false,
     val accelClockRunoff: AcceleratedClockRunoff = AcceleratedClockRunoff.OFF,
     val ltpoAdaptive120Hz: Boolean = true,
+    val offlineWifiCloudReparseEnabled: Boolean = true,
     val googleSheetWorkbookUrl: String = "https://docs.google.com/spreadsheets/d/1vCyTJLC_o0TSHcE-Mrp7CRHXvUk3Zhz-onqA4t1GqR0/edit"
 )
 
@@ -42,7 +44,10 @@ class CoachPreferencesRepository(private val context: Context) {
     private object Keys {
         val ACTIVE_GAME = stringPreferencesKey("active_game_title")
         val DEFAULT_TV_ZOOM = floatPreferencesKey("default_tv_optical_zoom")
-        val GEMINI_API_KEY = stringPreferencesKey("gemini_helium_api_key")
+        // Legacy plaintext key — migrated & wiped into HardwareKeystoreApiKeyVault [W009.2]
+        val LEGACY_PLAINTEXT_GEMINI_API_KEY = stringPreferencesKey("gemini_helium_api_key")
+        val HAS_KEYSTORE_GEMINI_KEY = booleanPreferencesKey("wave009_has_keystore_gemini_key")
+        val OFFLINE_WIFI_CLOUD_REPARSE = booleanPreferencesKey("wave009_offline_wifi_cloud_reparse")
         val AUTO_WAVE_OTA_ENABLED = booleanPreferencesKey("auto_wave_ota_enabled")
 
         // Clean-slate one-time purge flag so Wave 000 premade sample rows are cleared once on upgrade to Wave 001
@@ -84,8 +89,21 @@ class CoachPreferencesRepository(private val context: Context) {
         prefs[Keys.DEFAULT_TV_ZOOM] ?: 5.0f
     }.distinctUntilChanged()
 
+    // [W009.2] Decrypts optional API key exclusively from Android Keystore AES-256-GCM Vault
     val geminiApiKeyFlow: Flow<String> = context.sidelineDataStore.data.map { prefs ->
-        prefs[Keys.GEMINI_API_KEY].orEmpty()
+        val legacyPlain = prefs[Keys.LEGACY_PLAINTEXT_GEMINI_API_KEY].orEmpty()
+        if (legacyPlain.isNotBlank()) {
+            HardwareKeystoreApiKeyVault.saveApiKey(context, legacyPlain)
+        }
+        HardwareKeystoreApiKeyVault.readApiKey(context)
+    }.distinctUntilChanged()
+
+    val hasKeystoreGeminiKeyFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
+        (prefs[Keys.HAS_KEYSTORE_GEMINI_KEY] ?: false) || HardwareKeystoreApiKeyVault.hasConfiguredKey(context)
+    }.distinctUntilChanged()
+
+    val offlineWifiCloudReparseFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
+        prefs[Keys.OFFLINE_WIFI_CLOUD_REPARSE] ?: true
     }.distinctUntilChanged()
 
     val autoWaveOtaEnabledFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
@@ -161,6 +179,7 @@ class CoachPreferencesRepository(private val context: Context) {
             isPostseasonRules = prefs[Keys.POSTSEASON_OT_RULES] ?: false,
             accelClockRunoff = AcceleratedClockRunoff.entries.firstOrNull { it.name == prefs[Keys.ACCEL_CLOCK_RUNOFF] } ?: AcceleratedClockRunoff.OFF,
             ltpoAdaptive120Hz = prefs[Keys.LTPO_ADAPTIVE_120HZ] ?: true,
+            offlineWifiCloudReparseEnabled = prefs[Keys.OFFLINE_WIFI_CLOUD_REPARSE] ?: true,
             googleSheetWorkbookUrl = prefs[Keys.GOOGLE_SHEET_WORKBOOK_URL]
                 ?.takeIf { it.isNotBlank() }
                 ?: "https://docs.google.com/spreadsheets/d/1vCyTJLC_o0TSHcE-Mrp7CRHXvUk3Zhz-onqA4t1GqR0/edit"
@@ -182,6 +201,7 @@ class CoachPreferencesRepository(private val context: Context) {
             prefs[Keys.POSTSEASON_OT_RULES] = snapshot.isPostseasonRules
             prefs[Keys.ACCEL_CLOCK_RUNOFF] = snapshot.accelClockRunoff.name
             prefs[Keys.LTPO_ADAPTIVE_120HZ] = snapshot.ltpoAdaptive120Hz
+            prefs[Keys.OFFLINE_WIFI_CLOUD_REPARSE] = snapshot.offlineWifiCloudReparseEnabled
             prefs[Keys.GOOGLE_SHEET_WORKBOOK_URL] = snapshot.googleSheetWorkbookUrl
             prefs[Keys.WAVE1_PREMADE_DATA_PURGED] = true
         }
@@ -206,8 +226,21 @@ class CoachPreferencesRepository(private val context: Context) {
         context.sidelineDataStore.edit { it[Keys.DEFAULT_TV_ZOOM] = zoomRatio }
     }
 
+    /**
+     * [W009.2] Stores optional `gemini-helium` API key exclusively in hardware-backed Android Keystore
+     * AES-256-GCM vault and purges any legacy plaintext DataStore entry.
+     */
     suspend fun setGeminiApiKey(apiKey: String) {
-        context.sidelineDataStore.edit { it[Keys.GEMINI_API_KEY] = apiKey.trim() }
+        val trimmed = apiKey.trim()
+        HardwareKeystoreApiKeyVault.saveApiKey(context, trimmed)
+        context.sidelineDataStore.edit { prefs ->
+            prefs.remove(Keys.LEGACY_PLAINTEXT_GEMINI_API_KEY)
+            prefs[Keys.HAS_KEYSTORE_GEMINI_KEY] = trimmed.isNotBlank()
+        }
+    }
+
+    suspend fun setOfflineWifiCloudReparse(enabled: Boolean) {
+        context.sidelineDataStore.edit { it[Keys.OFFLINE_WIFI_CLOUD_REPARSE] = enabled }
     }
 
     suspend fun setAutoWaveOtaEnabled(enabled: Boolean) {
