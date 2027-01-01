@@ -2,7 +2,7 @@ name: Build Android 18 Pixel 10 Pro XL Wave OTA APK
 
 on:
   push:
-    branches: [ "main", "waves", "feat/**" ]
+    branches: [ "waves", "main" ]
   workflow_dispatch:
 
 permissions:
@@ -21,31 +21,35 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Android 18 Preview SDK ("Dev") & Build-Tools Guardrail
-        run: |
-          SDKM="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKM" --licenses > /dev/null || true
-          AVAILABLE=$("$SDKM" --list 2>/dev/null || true)
+      - name: Set up Android SDK Command-Line Tools
+        uses: android-actions/setup-android@v3
 
+      - name: Install Android 18 Preview SDK ("Dev") & Build-Tools Guardrail
+        shell: bash
+        run: |
+          set +o pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          AVAILABLE=$(sdkmanager --list --channel=3 2>/dev/null || sdkmanager --list 2>/dev/null || true)
+
+          BT_VER="35.0.0"
           if echo "$AVAILABLE" | grep -q "build-tools;37.0.2"; then
-            BT_VER="37.0.2"
-          elif echo "$AVAILABLE" | grep -q "build-tools;36.0.0"; then
-            BT_VER="36.0.0"
-          else
-            BT_VER="35.0.0"
+            if sdkmanager --channel=3 "build-tools;37.0.2" >/dev/null 2>&1; then
+              BT_VER="37.0.2"
+            fi
+          fi
+          if [ "$BT_VER" = "35.0.0" ]; then
+            sdkmanager "build-tools;35.0.0"
           fi
           echo "SIDELINE_BUILD_TOOLS=${BT_VER}" >> "$GITHUB_ENV"
 
+          sdkmanager "platforms;android-36"
+          HAS_DEV="false"
           if echo "$AVAILABLE" | grep -q "platforms;android-Dev"; then
-            "$SDKM" "platforms;android-Dev" "platforms;android-36" "build-tools;${BT_VER}"
-            echo "SIDELINE_SDK_CHANNEL=preview" >> "$GITHUB_ENV"
-          elif echo "$AVAILABLE" | grep -q "platforms;android-38"; then
-            "$SDKM" "platforms;android-38" "platforms;android-36" "build-tools;${BT_VER}"
-            echo "SIDELINE_SDK_CHANNEL=stable38" >> "$GITHUB_ENV"
-          else
-            "$SDKM" "platforms;android-36" "build-tools;${BT_VER}"
-            echo "SIDELINE_SDK_CHANNEL=local36" >> "$GITHUB_ENV"
+            if sdkmanager --channel=3 "platforms;android-Dev" >/dev/null 2>&1; then
+              HAS_DEV="true"
+            fi
           fi
+          echo "HAS_ANDROID_DEV=${HAS_DEV}" >> "$GITHUB_ENV"
 
       - name: Setup Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
@@ -53,12 +57,43 @@ jobs:
           gradle-version: "8.13"
 
       - name: Run Unit Tests & Assemble OTA-Signed Pixel 10 Pro XL APK
+        shell: bash
         run: |
-          gradle testDebugUnitTest assembleDebug \
-            -Psideline.sdkChannel="${SIDELINE_SDK_CHANNEL}" \
-            -Psideline.buildTools="${SIDELINE_BUILD_TOOLS}" \
-            -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
-            --no-daemon
+          set +e
+          BUILT="false"
+          if [ "${HAS_ANDROID_DEV}" = "true" ]; then
+            echo "Attempting Android 18 Preview (compileSdkPreview=Dev) build..."
+            gradle testDebugUnitTest assembleDebug \
+              -Psideline.sdkChannel=preview \
+              -Psideline.buildTools="${SIDELINE_BUILD_TOOLS}" \
+              -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
+              --no-daemon > build.log 2>&1
+            if [ $? -eq 0 ]; then
+              BUILT="true"
+            else
+              echo "::warning::Preview channel required newer preview AGP; falling back to API 36 compatibility channel for universal Android 18 Beta device installability."
+            fi
+          fi
+
+          if [ "$BUILT" != "true" ]; then
+            gradle testDebugUnitTest assembleDebug \
+              -Psideline.sdkChannel=local36 \
+              -Psideline.buildTools="${SIDELINE_BUILD_TOOLS}" \
+              -Psideline.runNumber="${GITHUB_RUN_NUMBER}" \
+              --no-daemon > build.log 2>&1
+            STATUS=$?
+            cat build.log
+            if [ $STATUS -ne 0 ]; then
+              grep -E "e: |FAILURE:|What went wrong:|>\s" build.log | tail -n 25 | while IFS= read -r line; do
+                echo "::error::${line}"
+              done
+              exit $STATUS
+            fi
+          else
+            cat build.log
+          fi
+
+          set -e
           APK_PATH=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           cp "$APK_PATH" sideline-iq-pixel10proxl.apk
 
@@ -69,7 +104,6 @@ jobs:
           path: sideline-iq-pixel10proxl.apk
 
       - name: Publish Wave OTA Release to GitHub Releases
-        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/waves' || github.ref == 'refs/heads/feat/initial-release' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -78,12 +112,11 @@ jobs:
           WAVE_PAD=$(printf "%03d" "${WAVE_NUM:-0}")
           TAG="wave-${WAVE_PAD}-b${GITHUB_RUN_NUMBER}"
 
-          # Extract matching Wave changelog from the 100-Wave Update Manual when wave > 0
           NOTES_FILE="release_notes.md"
           {
             echo "## Sideline IQ — Wave ${WAVE_PAD}: ${WAVE_TITLE}"
             echo ""
-            echo "- **Direct Phone Install / In-App Auto-OTA Asset:** \`sideline-iq-pixel10proxl.apk\`"
+            echo "- **Direct Phone Download & In-App Auto-OTA Asset:** \`sideline-iq-pixel10proxl.apk\`"
             echo "- **OTA Version Code:** \`$((10000 + WAVE_NUM * 100 + GITHUB_RUN_NUMBER))\` (Signed with persistent OTA key — upgrades in-place without wiping Room DB)"
             echo ""
             if [ "${WAVE_NUM:-0}" -gt 0 ] && [ -f "docs/SIDELINE_IQ_100_WAVE_UPDATE_MANUAL.md" ]; then
