@@ -390,12 +390,8 @@ object EaSportsMenuSpatialParser {
      * [W007.3] Fuzzy football position & Madden 27 Dev-Trait token normalizer (`SSXF` -> `X_FACTOR`, `S-STAR` -> `SUPERSTAR`).
      */
     fun normalizePositionToken(rawToken: String): String? {
-        val cleaned = rawToken.trim().uppercase()
-            .replace(Regex("\\d+$"), "") // Strip depth digits like WR1, CB2, DT1 -> WR, CB, DT
-        if (cleaned in CANONICAL_POSITIONS) {
-            return if (cleaned == "HB") "RB" else cleaned
-        }
-        val ocrFixed = when (rawToken.trim().uppercase()) {
+        val upper = rawToken.trim().uppercase()
+        val exactOcrFixed = when (upper) {
             "HB", "TB", "R8" -> "RB"
             "Q8", "0B" -> "QB"
             "C8", "DB" -> "CB"
@@ -406,7 +402,14 @@ object EaSportsMenuSpatialParser {
             "WILL", "MIKE", "SAM", "ILB", "LOLB", "ROLB" -> "LB"
             else -> null
         }
-        return ocrFixed
+        if (exactOcrFixed != null) return exactOcrFixed
+
+        // Strip EA depth-chart order digits 1..5 (e.g. WR1, CB2, DT1, C1 -> WR, CB, DT, C) without turning "C8" into "C"!
+        val cleaned = upper.replace(Regex("[1-5]$"), "")
+        if (cleaned in CANONICAL_POSITIONS) {
+            return if (cleaned == "HB") "RB" else cleaned
+        }
+        return null
     }
 
     fun normalizeMaddenDevTrait(rawLine: String, fallbackOvr: Int = 80): MaddenDevTrait {
