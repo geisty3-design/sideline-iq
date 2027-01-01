@@ -2,7 +2,7 @@ name: Build Android 18 Pixel 10 Pro XL Wave OTA APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [ "main", "waves", "feat/**" ]
   workflow_dispatch:
 
 permissions:
@@ -69,7 +69,7 @@ jobs:
           path: sideline-iq-pixel10proxl.apk
 
       - name: Publish Wave OTA Release to GitHub Releases
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/waves' || github.ref == 'refs/heads/feat/initial-release' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
