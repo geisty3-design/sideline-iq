@@ -278,34 +278,55 @@ class CareerVaultViewModel(
         conferenceOrDiv: String,
         coachName: String,
         seasonYear: Int,
-        customColorHex: Long
+        customColorHex: Long,
+        customSecondaryHex: Long = 0L,
+        teamLogoPath: String? = null,
+        wordmarkBannerPath: String? = null,
+        stadiumBannerPath: String? = null
     ) {
         val cleanTeam = teamName.trim().ifBlank { "My Team" }
-        val resolved = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam(cleanTeam, gameTitle, customColorHex)
+        val resolved = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam(
+            rawName = cleanTeam,
+            preferredGame = gameTitle,
+            customColorOverrideHex = customColorHex,
+            customSecondaryOverrideHex = customSecondaryHex
+        )
         val effectiveConf = conferenceOrDiv.trim().ifBlank { resolved.conferenceOrDivision }
 
         viewModelScope.launch {
             prefsRepo.setActiveGame(gameTitle)
             prefsRepo.setCustomTeamColorHex(customColorHex)
+            val existingProg = gameDayRepo.getActiveProgramOnce(gameTitle)
+            val switchingToDifferentTeam = existingProg != null &&
+                !existingProg.teamName.equals(cleanTeam, ignoreCase = true)
+
             gameDayRepo.ensureOrSaveProgram(
                 gameTitle = gameTitle,
                 teamName = cleanTeam,
                 seasonYear = seasonYear.coerceIn(1990, 2099),
-                weekNumber = 1,
+                weekNumber = if (switchingToDifferentTeam) 1 else (existingProg?.weekNumber ?: 1),
                 conferenceOrDivision = effectiveConf,
-                offensivePlaybook = "",
-                defensivePlaybook = ""
+                offensivePlaybook = existingProg?.offensivePlaybook.orEmpty(),
+                defensivePlaybook = existingProg?.defensivePlaybook.orEmpty(),
+                teamLogoPath = teamLogoPath ?: if (switchingToDifferentTeam) "" else null,
+                stadiumBannerPath = stadiumBannerPath ?: if (switchingToDifferentTeam) "" else null,
+                wordmarkBannerPath = wordmarkBannerPath ?: if (switchingToDifferentTeam) "" else null,
+                customPrimaryHex = customColorHex,
+                customSecondaryHex = customSecondaryHex
             )
 
             val existing = careerRepo.campaignsFlow.first().firstOrNull {
                 it.linkedSidelineGameName == gameTitle.name &&
                     it.teamOrCharacterName.equals(cleanTeam, ignoreCase = true)
             }
+            val effectiveCover = stadiumBannerPath?.takeIf { it.isNotBlank() }
+                ?: teamLogoPath?.takeIf { it.isNotBlank() }
             if (existing != null) {
                 careerRepo.saveCampaign(
                     existing.copy(
                         coachOrHandleName = coachName.ifBlank { existing.coachOrHandleName },
-                        currentSeasonYear = seasonYear.coerceIn(1990, 2099)
+                        currentSeasonYear = seasonYear.coerceIn(1990, 2099),
+                        coverImagePath = effectiveCover ?: existing.coverImagePath
                     )
                 )
             } else {
@@ -317,7 +338,8 @@ class CareerVaultViewModel(
                         teamOrCharacterName = cleanTeam,
                         coachOrHandleName = coachName,
                         currentSeasonYear = seasonYear.coerceIn(1990, 2099),
-                        statusLabel = "ACTIVE"
+                        statusLabel = "ACTIVE",
+                        coverImagePath = effectiveCover.orEmpty()
                     )
                 )
             }

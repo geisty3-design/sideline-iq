@@ -73,6 +73,8 @@ import com.sidelineiq.app.core.designsystem.DynastySegmentedPills
 import com.sidelineiq.app.core.designsystem.LocalSportsPalette
 import com.sidelineiq.app.core.designsystem.SportsCard
 import com.sidelineiq.app.core.designsystem.SportsTextField
+import com.sidelineiq.app.core.media.EditorialAthletePortrait
+import com.sidelineiq.app.core.media.MediaPhotoKind
 import com.sidelineiq.app.core.media.SidelineMediaStore
 import com.sidelineiq.app.core.model.CapActionType
 import com.sidelineiq.app.core.model.GameTitle
@@ -375,6 +377,12 @@ fun TeamRosterHubScreen(
                                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
                                                     )
                                                 }
+                                                EditorialAthletePortrait(
+                                                    photoPath = p.photoPath,
+                                                    fallbackBadgeText = p.position,
+                                                    size = 38.dp,
+                                                    cornerRadius = 11.dp
+                                                )
                                                 Column {
                                                     Text(
                                                         text = p.name,
@@ -693,35 +701,12 @@ private fun PlayerAvatarCircle(
     position: String,
     size: Int
 ) {
-    val palette = LocalSportsPalette.current
-    val bmpState = produceState<ImageBitmap?>(initialValue = null, key1 = photoPath) {
-        value = if (photoPath.isNotBlank()) SidelineMediaStore.loadSavedImageBitmap(photoPath) else null
-    }
-    Box(
-        modifier = Modifier
-            .size(size.dp)
-            .clip(CircleShape)
-            .background(palette.teamAccent.copy(alpha = 0.12f))
-            .border(1.dp, palette.teamAccent.copy(alpha = 0.35f), CircleShape),
-        contentAlignment = Alignment.Center
-    ) {
-        val bmp = bmpState.value
-        if (bmp != null) {
-            Image(
-                bitmap = bmp,
-                contentDescription = position,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = position.take(4).uppercase(Locale.US),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.ExtraBold,
-                color = palette.teamAccent
-            )
-        }
-    }
+    EditorialAthletePortrait(
+        photoPath = photoPath,
+        fallbackBadgeText = position.take(4).uppercase(Locale.US),
+        size = size.dp,
+        cornerRadius = (size * 0.28f).dp
+    )
 }
 
 @Composable
@@ -849,7 +834,12 @@ private fun UnifiedPlayerEditorSheet(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "player_headshot")?.let {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(
+                    context = context,
+                    sourceUri = uri,
+                    prefix = "player_headshot",
+                    kind = MediaPhotoKind.PORTRAIT_OR_CREST
+                )?.let {
                     photoPath = it
                 }
             }
@@ -883,13 +873,15 @@ private fun UnifiedPlayerEditorSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Box(
-                        modifier = Modifier.clickable {
+                    EditorialAthletePortrait(
+                        photoPath = photoPath,
+                        fallbackBadgeText = pos,
+                        size = 54.dp,
+                        cornerRadius = 15.dp,
+                        onClick = {
                             photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         }
-                    ) {
-                        PlayerAvatarCircle(photoPath = photoPath, position = pos, size = 50)
-                    }
+                    )
                     Column {
                         Text(
                             text = if (existing == null) "Add Player" else existing.name,
@@ -897,11 +889,25 @@ private fun UnifiedPlayerEditorSheet(
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary
                         )
-                        Text(
-                            text = "Tap circle to add player photo",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (photoPath.isBlank()) "Tap portrait to add photo" else "Tap portrait to change",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                            if (photoPath.isNotBlank()) {
+                                Text(
+                                    text = "Remove",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = palette.lossRed,
+                                    modifier = Modifier.clickable { photoPath = "" }
+                                )
+                            }
+                        }
                     }
                 }
                 if (existing != null) {

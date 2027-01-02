@@ -278,8 +278,20 @@ fun SidelineIqRootApp(
         program.teamName.isNotBlank() &&
         !program.teamName.equals("My Team", ignoreCase = true)
 
-    val teamPreset = remember(program?.teamName, activeGame, customTeamColorHex) {
-        TeamCatalog.resolveTeam(program?.teamName, activeGame, customTeamColorHex)
+    val effectivePrimaryHex = if ((program?.customPrimaryHex ?: 0L) != 0L) {
+        program!!.customPrimaryHex
+    } else {
+        customTeamColorHex
+    }
+    val effectiveSecondaryHex = program?.customSecondaryHex ?: 0L
+
+    val teamPreset = remember(program?.teamName, activeGame, effectivePrimaryHex, effectiveSecondaryHex) {
+        TeamCatalog.resolveTeam(
+            rawName = program?.teamName,
+            preferredGame = activeGame,
+            customColorOverrideHex = effectivePrimaryHex,
+            customSecondaryOverrideHex = effectiveSecondaryHex
+        )
     }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -387,6 +399,7 @@ fun SidelineIqRootApp(
                                 teamLogoPath = path
                             )
                         },
+                        onSaveStadiumBanner = gameDayVm::updateProgramStadiumBanner,
                         onAdvanceWeekOrEditSeason = { yr, wk ->
                             gameDayVm.saveTeamProfileOnly(
                                 teamName = program?.teamName ?: teamPreset.name,
@@ -452,6 +465,8 @@ fun SidelineIqRootApp(
                         contentPadding = innerPadding,
                         state = gameDayState,
                         onQuickLogCompletedGame = gameDayVm::quickLogCompletedGame,
+                        onAttachHighlightPhotos = gameDayVm::attachHighlightPhotosToGame,
+                        onRemoveHighlightPhoto = gameDayVm::removeHighlightPhotoFromGame,
                         onSaveProgramAndMatchup = gameDayVm::saveProgramAndMatchup,
                         onArchiveCompletedGameAndSyncVault = gameDayVm::archiveCompletedGameAndSyncVault,
                         onStepDistance = gameDayVm::stepYardsToGain,

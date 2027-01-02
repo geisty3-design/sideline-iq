@@ -30,6 +30,10 @@ data class CoachProgramEntity(
     val offensivePlaybook: String,
     val defensivePlaybook: String,
     @ColumnInfo(defaultValue = "") val teamLogoPath: String = "",
+    @ColumnInfo(defaultValue = "") val stadiumBannerPath: String = "",
+    @ColumnInfo(defaultValue = "") val wordmarkBannerPath: String = "",
+    @ColumnInfo(defaultValue = "0") val customPrimaryHex: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val customSecondaryHex: Long = 0L,
     val isActiveProfile: Boolean = true
 )
 
@@ -71,7 +75,9 @@ data class GameSessionEntity(
     @ColumnInfo(defaultValue = "25") val oppAvgStartYardLine: Int = 25,
     @ColumnInfo(defaultValue = "0") val isArchivedCompletedGame: Boolean = false,
     @ColumnInfo(defaultValue = "") val completedRecapHeadline: String = "",
-    @ColumnInfo(defaultValue = "1") val sessionWeekNumber: Int = 1
+    @ColumnInfo(defaultValue = "1") val sessionWeekNumber: Int = 1,
+    // Wave 015: Pipe-delimited internal WebP paths for 1–3 game highlight photos
+    @ColumnInfo(defaultValue = "") val highlightPhotoPaths: String = ""
 )
 
 @Immutable

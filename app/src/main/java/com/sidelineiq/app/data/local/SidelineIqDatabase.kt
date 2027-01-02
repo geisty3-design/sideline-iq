@@ -31,7 +31,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
 
 /**
  * Clean-slate Room WAL database — ZERO premade teams, recruits, contracts, stats, or fake scores.
- * Upgraded to v6 with lossless MIGRATION_1_2 .. MIGRATION_5_6.
+ * Upgraded to v7 with lossless MIGRATION_1_2 .. MIGRATION_6_7.
  */
 @Database(
     entities = [
@@ -52,7 +52,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
         PlayerStatLineEntity::class,
         CustomSpreadsheetRowEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 @TypeConverters(SidelineConverters::class)
@@ -242,6 +242,17 @@ abstract class SidelineIqDatabase : RoomDatabase() {
             }
         }
 
+        // [W015.2]..[W015.5] Lossless v6 -> v7 migration adding Stadium Hero Banner, TeamBuilder Wordmark & Dual Colors, and Game Highlight Photos
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `coach_programs` ADD COLUMN `stadiumBannerPath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `coach_programs` ADD COLUMN `wordmarkBannerPath` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `coach_programs` ADD COLUMN `customPrimaryHex` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `coach_programs` ADD COLUMN `customSecondaryHex` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `game_sessions` ADD COLUMN `highlightPhotoPaths` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun build(context: Context): SidelineIqDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -249,7 +260,7 @@ abstract class SidelineIqDatabase : RoomDatabase() {
                 "sideline_iq_v1.db"
             )
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

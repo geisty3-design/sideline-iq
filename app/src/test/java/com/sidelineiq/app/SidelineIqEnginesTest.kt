@@ -1107,4 +1107,148 @@ class SidelineIqEnginesTest {
         assertEquals("X->Drag, Y->Seam, RB->Texas", reimported[0].hotRouteShorthand)
         assertTrue(reimported[0].isStarredBreadAndButter)
     }
+
+    @Test
+    fun wave015_fullFbsNflCatalogTeamBuilderWebpHighlightListAndPhotoBackupArchive() {
+        // [W015.1] Complete 136+ FBS college football programs + all 32 NFL franchises
+        val cfbTeams = com.sidelineiq.app.core.model.TeamCatalog.CFB_TEAMS
+        val nflTeams = com.sidelineiq.app.core.model.TeamCatalog.NFL_TEAMS
+        assertTrue("Expected >= 136 FBS programs, got ${cfbTeams.size}", cfbTeams.size >= 136)
+        assertEquals(cfbTeams.size, cfbTeams.map { it.name.lowercase() }.distinct().size)
+        assertEquals(32, nflTeams.size)
+        assertEquals(32, nflTeams.map { it.abbr }.distinct().size)
+
+        // Verify fuzzy ranking/venue prefix resolution & Group-of-5 school coverage
+        val resolvedRank = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam("#4 Ohio State", GameTitle.CFB_27)
+        assertEquals("Ohio State", resolvedRank.name)
+        assertEquals("OSU", resolvedRank.abbr)
+        val resolvedBoise = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam("@ Boise State", GameTitle.CFB_27)
+        assertEquals("Boise State", resolvedBoise.name)
+        assertEquals("Pac-12", resolvedBoise.conferenceOrDivision)
+        val resolvedJmu = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam("James Madison", GameTitle.CFB_27)
+        assertEquals("Sun Belt", resolvedJmu.conferenceOrDivision)
+
+        // [W015.4] TeamBuilder custom primary & secondary #RRGGBB hex parsing + override resolution
+        val parsedPrim = com.sidelineiq.app.core.model.TeamCatalog.parseHexColorOrNull("#14532D")
+        val parsedSec = com.sidelineiq.app.core.model.TeamCatalog.parseHexColorOrNull("F59E0B")
+        assertEquals(0xFF14532DL, parsedPrim)
+        assertEquals(0xFFF59E0BL, parsedSec)
+        assertEquals(null, com.sidelineiq.app.core.model.TeamCatalog.parseHexColorOrNull("XYZ"))
+        assertEquals("#14532D", com.sidelineiq.app.core.model.TeamCatalog.formatHexRgb(parsedPrim!!))
+
+        val customTb = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam(
+            rawName = "Anchorage Huskies",
+            preferredGame = GameTitle.CFB_27,
+            customColorOverrideHex = parsedPrim,
+            customSecondaryOverrideHex = parsedSec!!
+        )
+        assertEquals(0xFF14532DL, customTb.primaryHex)
+        assertEquals(0xFFF59E0BL, customTb.secondaryHex)
+
+        // [W015.5] & [W015.6] 3-photo highlight cap, deduplication, and 160 KB WebP media cap invariant
+        assertEquals(160 * 1024, com.sidelineiq.app.core.media.SidelineMediaStore.MAX_STORED_WEBP_BYTES)
+        val encodedHighlights = com.sidelineiq.app.core.media.SidelineMediaStore.encodePhotoPathList(
+            listOf("/tmp/a.webp", "/tmp/b.webp", "/tmp/a.webp", "/tmp/c.webp", "/tmp/d.webp")
+        )
+        val decodedHighlights = com.sidelineiq.app.core.media.SidelineMediaStore.decodePhotoPathList(encodedHighlights)
+        assertEquals(listOf("/tmp/a.webp", "/tmp/b.webp", "/tmp/c.webp"), decodedHighlights)
+
+        // [W015.7] Photo-inclusive .sidelinebackup ZIP archive streaming + cross-device path remapping + legacy JSON compatibility
+        val srcMediaDir = kotlin.io.path.createTempDirectory("sideline_w015_src").toFile()
+        val dstMediaDir = kotlin.io.path.createTempDirectory("sideline_w015_dst").toFile()
+        try {
+            val stadiumFile = java.io.File(srcMediaDir, "stadium_banner_101.webp").apply {
+                writeBytes(ByteArray(2048) { (it % 251).toByte() })
+            }
+            val headshotFile = java.io.File(srcMediaDir, "player_headshot_202.webp").apply {
+                writeBytes(ByteArray(1024) { ((it * 7) % 251).toByte() })
+            }
+            val highlight1 = java.io.File(srcMediaDir, "game_highlight_301.webp").apply {
+                writeBytes(ByteArray(1536) { ((it * 13) % 251).toByte() })
+            }
+
+            val payload = com.sidelineiq.app.data.backup.SidelineFullBackupPayload(
+                programs = listOf(
+                    com.sidelineiq.app.data.local.entity.CoachProgramEntity(
+                        id = 1L,
+                        gameTitle = GameTitle.CFB_27,
+                        teamName = "Anchorage Huskies",
+                        seasonYear = 2028,
+                        weekNumber = 4,
+                        conferenceOrDivision = "Pac-12",
+                        offensivePlaybook = "Spread",
+                        defensivePlaybook = "4-2-5",
+                        stadiumBannerPath = stadiumFile.absolutePath,
+                        customPrimaryHex = 0xFF14532DL,
+                        customSecondaryHex = 0xFFF59E0BL
+                    )
+                ),
+                gameSessions = listOf(
+                    com.sidelineiq.app.data.local.entity.GameSessionEntity(
+                        id = 5L,
+                        programId = 1L,
+                        opponentName = "Boise State",
+                        myScore = 34,
+                        oppScore = 27,
+                        quarter = 4,
+                        clockSecondsRemaining = 0,
+                        myTimeouts = 0,
+                        oppTimeouts = 0,
+                        isArchivedCompletedGame = true,
+                        highlightPhotoPaths = highlight1.absolutePath
+                    )
+                ),
+                playerStatLines = listOf(
+                    com.sidelineiq.app.data.local.entity.PlayerStatLineEntity(
+                        id = 9L,
+                        campaignTag = "Anchorage Dynasty",
+                        seasonYear = 2028,
+                        scopeLabel = "Season",
+                        playerName = "Marcus Vance",
+                        position = "QB",
+                        passYards = 1280,
+                        passTouchdowns = 14,
+                        photoPath = headshotFile.absolutePath
+                    )
+                )
+            )
+
+            val archiveBytes = java.io.ByteArrayOutputStream().also { out ->
+                com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager.writeBackupArchiveToStream(payload, out)
+            }.toByteArray()
+            // Verify ZIP magic bytes 'P','K'
+            assertEquals('P'.code.toByte(), archiveBytes[0])
+            assertEquals('K'.code.toByte(), archiveBytes[1])
+
+            val restored = com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager.readBackupArchiveOrLegacyJson(
+                inputStream = java.io.ByteArrayInputStream(archiveBytes),
+                targetMediaDir = dstMediaDir
+            )
+            val expectedDestStadium = java.io.File(dstMediaDir, "stadium_banner_101.webp")
+            val expectedDestHeadshot = java.io.File(dstMediaDir, "player_headshot_202.webp")
+            val expectedDestHighlight = java.io.File(dstMediaDir, "game_highlight_301.webp")
+            assertTrue(expectedDestStadium.exists())
+            assertTrue(expectedDestHeadshot.exists())
+            assertTrue(expectedDestHighlight.exists())
+            assertEquals(2048L, expectedDestStadium.length())
+            assertEquals(expectedDestStadium.absolutePath, restored.programs.single().stadiumBannerPath)
+            assertEquals(expectedDestHeadshot.absolutePath, restored.playerStatLines.single().photoPath)
+            assertEquals(expectedDestHighlight.absolutePath, restored.gameSessions.single().highlightPhotoPaths)
+            assertEquals(0xFF14532DL, restored.programs.single().customPrimaryHex)
+            assertEquals(0xFFF59E0BL, restored.programs.single().customSecondaryHex)
+
+            // Also verify legacy plain JSON backup restores cleanly through the same reader!
+            val legacyJsonBytes = com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager
+                .encodePayloadToJson(payload)
+                .toByteArray(Charsets.UTF_8)
+            val restoredFromJson = com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager.readBackupArchiveOrLegacyJson(
+                inputStream = java.io.ByteArrayInputStream(legacyJsonBytes),
+                targetMediaDir = dstMediaDir
+            )
+            assertEquals("Anchorage Huskies", restoredFromJson.programs.single().teamName)
+        } finally {
+            srcMediaDir.deleteRecursively()
+            dstMediaDir.deleteRecursively()
+        }
+    }
 }

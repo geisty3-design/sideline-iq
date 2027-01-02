@@ -38,7 +38,11 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
         conferenceOrDivision: String,
         offensivePlaybook: String,
         defensivePlaybook: String,
-        teamLogoPath: String? = null
+        teamLogoPath: String? = null,
+        stadiumBannerPath: String? = null,
+        wordmarkBannerPath: String? = null,
+        customPrimaryHex: Long? = null,
+        customSecondaryHex: Long? = null
     ): Long {
         val existing = gameDayDao.getActiveProgramOnce(gameTitle)
         return gameDayDao.upsertProgram(
@@ -52,6 +56,10 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
                 offensivePlaybook = offensivePlaybook.trim(),
                 defensivePlaybook = defensivePlaybook.trim(),
                 teamLogoPath = teamLogoPath ?: existing?.teamLogoPath.orEmpty(),
+                stadiumBannerPath = stadiumBannerPath ?: existing?.stadiumBannerPath.orEmpty(),
+                wordmarkBannerPath = wordmarkBannerPath ?: existing?.wordmarkBannerPath.orEmpty(),
+                customPrimaryHex = customPrimaryHex ?: existing?.customPrimaryHex ?: 0L,
+                customSecondaryHex = customSecondaryHex ?: existing?.customSecondaryHex ?: 0L,
                 isActiveProfile = true
             )
         )

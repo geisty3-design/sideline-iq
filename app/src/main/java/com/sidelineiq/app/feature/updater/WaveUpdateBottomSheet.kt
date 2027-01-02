@@ -223,6 +223,11 @@ fun WaveUpdateBottomSheet(
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary
                     )
+                    Text(
+                        text = "Saves all dynasties, rosters, schedules, spreadsheets, and uploaded photos in one backup file.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
                     backupStatusBanner?.let { msg ->
                         Text(msg, style = MaterialTheme.typography.bodySmall, color = palette.teamAccent)
                     }

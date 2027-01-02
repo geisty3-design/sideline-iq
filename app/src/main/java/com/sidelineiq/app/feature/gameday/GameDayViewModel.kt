@@ -444,7 +444,11 @@ class GameDayViewModel(
         weekNumber: Int,
         offensivePlaybook: String = "",
         defensivePlaybook: String = "",
-        teamLogoPath: String? = null
+        teamLogoPath: String? = null,
+        stadiumBannerPath: String? = null,
+        wordmarkBannerPath: String? = null,
+        customPrimaryHex: Long? = null,
+        customSecondaryHex: Long? = null
     ) {
         val activeGame = uiState.value.activeGame
         viewModelScope.launch {
@@ -456,21 +460,70 @@ class GameDayViewModel(
                 conferenceOrDivision = conferenceOrDiv,
                 offensivePlaybook = offensivePlaybook,
                 defensivePlaybook = defensivePlaybook,
-                teamLogoPath = teamLogoPath
+                teamLogoPath = teamLogoPath,
+                stadiumBannerPath = stadiumBannerPath,
+                wordmarkBannerPath = wordmarkBannerPath,
+                customPrimaryHex = customPrimaryHex,
+                customSecondaryHex = customSecondaryHex
             )
             statusBannerFlow.value = "Updated ${teamName.ifBlank { "My Team" }} profile."
         }
     }
 
     /**
+     * [W015.2] Updates or clears the 16:9 Stadium & Gameday Hero Banner photo for the active program.
+     */
+    fun updateProgramStadiumBanner(bannerPath: String) {
+        val state = uiState.value
+        val activeGame = state.activeGame
+        val prog = state.program
+        viewModelScope.launch {
+            gameDayRepo.ensureOrSaveProgram(
+                gameTitle = activeGame,
+                teamName = prog?.teamName ?: "My Team",
+                seasonYear = prog?.seasonYear ?: 2027,
+                weekNumber = prog?.weekNumber ?: 1,
+                conferenceOrDivision = prog?.conferenceOrDivision.orEmpty(),
+                offensivePlaybook = prog?.offensivePlaybook.orEmpty(),
+                defensivePlaybook = prog?.defensivePlaybook.orEmpty(),
+                stadiumBannerPath = bannerPath
+            )
+            statusBannerFlow.value = if (bannerPath.isBlank()) "Removed stadium banner photo." else "Updated stadium banner photo."
+        }
+    }
+
+    /**
+     * [W015.5] Appends 1–3 imported highlight photos onto a completed or active GameSessionEntity.
+     */
+    fun attachHighlightPhotosToGame(gameSession: GameSessionEntity, newPaths: List<String>) {
+        if (newPaths.isEmpty()) return
+        val existing = com.sidelineiq.app.core.media.SidelineMediaStore.decodePhotoPathList(gameSession.highlightPhotoPaths)
+        val merged = com.sidelineiq.app.core.media.SidelineMediaStore.encodePhotoPathList(existing + newPaths)
+        viewModelScope.launch {
+            gameDayRepo.updateSession(gameSession.copy(highlightPhotoPaths = merged))
+        }
+    }
+
+    fun removeHighlightPhotoFromGame(gameSession: GameSessionEntity, targetPath: String) {
+        val remaining = com.sidelineiq.app.core.media.SidelineMediaStore
+            .decodePhotoPathList(gameSession.highlightPhotoPaths)
+            .filterNot { it == targetPath }
+        val encoded = com.sidelineiq.app.core.media.SidelineMediaStore.encodePhotoPathList(remaining)
+        viewModelScope.launch {
+            gameDayRepo.updateSession(gameSession.copy(highlightPhotoPaths = encoded))
+        }
+    }
+
+    /**
      * Fast 4-second Game Result Logger from Home Dashboard or Schedule & Recaps:
-     * logs the completed game score + recap note directly into Schedule, Season W-L Record, and Spreadsheets!
+     * logs the completed game score + recap note + optional 1–3 highlight photos directly into Schedule, Season W-L Record, and Spreadsheets!
      */
     fun quickLogCompletedGame(
         opponentName: String,
         myScore: Int,
         oppScore: Int,
-        recapNote: String
+        recapNote: String,
+        highlightPaths: List<String> = emptyList()
     ) {
         val state = uiState.value
         val game = state.activeGame
@@ -498,6 +551,7 @@ class GameDayViewModel(
             } else {
                 "$resultTag vs $cleanOpp in Week $wk"
             }
+            val encodedHighlights = com.sidelineiq.app.core.media.SidelineMediaStore.encodePhotoPathList(highlightPaths)
 
             gameDayRepo.startNewOrUpdateSession(
                 GameSessionEntity(
@@ -511,7 +565,8 @@ class GameDayViewModel(
                     oppTimeouts = 0,
                     isArchivedCompletedGame = true,
                     completedRecapHeadline = headline,
-                    sessionWeekNumber = wk
+                    sessionWeekNumber = wk,
+                    highlightPhotoPaths = encodedHighlights
                 )
             )
 

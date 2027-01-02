@@ -3,6 +3,9 @@ package com.sidelineiq.app.feature.gameday
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -40,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +62,10 @@ import com.sidelineiq.app.core.designsystem.SidelineFieldCanvas
 import com.sidelineiq.app.core.designsystem.SportsCard
 import com.sidelineiq.app.core.designsystem.SportsTextField
 import com.sidelineiq.app.core.designsystem.TeamCrestBadge
+import com.sidelineiq.app.core.media.EditorialHighlightPhotoStrip
+import com.sidelineiq.app.core.media.EditorialPhotoLightboxDialog
+import com.sidelineiq.app.core.media.MediaPhotoKind
+import com.sidelineiq.app.core.media.SidelineMediaStore
 import com.sidelineiq.app.core.model.AudibleSlot
 import com.sidelineiq.app.core.model.CoverageShell
 import com.sidelineiq.app.core.model.FieldZone
@@ -68,19 +76,22 @@ import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
 import com.sidelineiq.app.domain.ai.OnDeviceCoachingBrain
 import com.sidelineiq.app.domain.gameday.FourthDownCall
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val LIVE_YARD_CHIPS = listOf(-4, 0, 4, 8, 15, 25)
 
 /**
- * Tab 2 — Clean Apple Sports / ESPN Season Schedule & Results, with Playbook and optional
- * Live Sideline Coach tucked into clean secondary segments.
+ * Tab 2 — Clean Apple Sports / ESPN Season Schedule & Results with 1–3 Highlight Photos per game,
+ * plus Playbook and optional Live Sideline Coach tucked into clean secondary segments.
  */
 @Composable
 fun GamesAndCoachScreen(
     contentPadding: PaddingValues,
     state: GameDayUiState,
-    onQuickLogCompletedGame: (opponentName: String, myScore: Int, oppScore: Int, recapNote: String) -> Unit,
+    onQuickLogCompletedGame: (opponentName: String, myScore: Int, oppScore: Int, recapNote: String, highlightPaths: List<String>) -> Unit,
+    onAttachHighlightPhotos: (GameSessionEntity, List<String>) -> Unit,
+    onRemoveHighlightPhoto: (GameSessionEntity, String) -> Unit,
     onSaveProgramAndMatchup: (
         teamName: String,
         seasonYear: Int,
@@ -136,6 +147,7 @@ fun GamesAndCoachScreen(
     onImportPlaybookPackJson: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val palette = LocalSportsPalette.current
 
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
@@ -146,7 +158,32 @@ fun GamesAndCoachScreen(
     var showImportJsonSheet by rememberSaveable { mutableStateOf(false) }
     var playbookSearchQuery by rememberSaveable { mutableStateOf("") }
 
+    var attachTargetGameId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var lightboxGameId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var lightboxPhotoPath by rememberSaveable { mutableStateOf<String?>(null) }
+
     val archivedGames = state.archivedScheduleGames
+
+    val cardHighlightPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(3)
+    ) { uris ->
+        val targetId = attachTargetGameId
+        val targetGame = archivedGames.firstOrNull { it.id == targetId }
+        if (uris.isNotEmpty() && targetGame != null) {
+            scope.launch {
+                val imported = uris.mapNotNull { u ->
+                    SidelineMediaStore.importPickerPhotoToInternalMedia(
+                        context = context,
+                        sourceUri = u,
+                        prefix = "game_highlight",
+                        kind = MediaPhotoKind.WIDE_BANNER_OR_HIGHLIGHT
+                    )
+                }
+                onAttachHighlightPhotos(targetGame, imported)
+            }
+        }
+    }
+
     val wins = archivedGames.count { it.myScore > it.oppScore }
     val losses = archivedGames.count { it.myScore < it.oppScore }
     val ties = archivedGames.count { it.myScore == it.oppScore }
@@ -160,8 +197,18 @@ fun GamesAndCoachScreen(
     } else "0.0"
     val pointDiff = archivedGames.sumOf { it.myScore - it.oppScore }
 
-    val myTeamPreset = remember(state.program?.teamName, state.activeGame) {
-        TeamCatalog.resolveTeam(state.program?.teamName, state.activeGame)
+    val myTeamPreset = remember(
+        state.program?.teamName,
+        state.activeGame,
+        state.program?.customPrimaryHex,
+        state.program?.customSecondaryHex
+    ) {
+        TeamCatalog.resolveTeam(
+            rawName = state.program?.teamName,
+            preferredGame = state.activeGame,
+            customColorOverrideHex = state.program?.customPrimaryHex ?: 0L,
+            customSecondaryOverrideHex = state.program?.customSecondaryHex ?: 0L
+        )
     }
 
     val displayedGames = remember(archivedGames, resultFilterIdx) {
@@ -323,7 +370,17 @@ fun GamesAndCoachScreen(
                     items(displayedGames, key = { it.id }) { game ->
                         AppleSportsGameResultCard(
                             activeGame = state.activeGame,
-                            game = game
+                            game = game,
+                            onPhotoClick = { path ->
+                                lightboxGameId = game.id
+                                lightboxPhotoPath = path
+                            },
+                            onAddPhotosClick = {
+                                attachTargetGameId = game.id
+                                cardHighlightPicker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         )
                     }
                 }
@@ -458,9 +515,26 @@ fun GamesAndCoachScreen(
             defaultOpponent = state.session?.takeIf { !it.isArchivedCompletedGame }?.opponentName.orEmpty(),
             weekNumber = state.program?.weekNumber ?: 1,
             onDismiss = { showQuickScoreSheet = false },
-            onSave = { opp, myPts, oppPts, recap ->
-                onQuickLogCompletedGame(opp, myPts, oppPts, recap)
+            onSave = { opp, myPts, oppPts, recap, photos ->
+                onQuickLogCompletedGame(opp, myPts, oppPts, recap, photos)
                 showQuickScoreSheet = false
+            }
+        )
+    }
+
+    val activeLightboxPhoto = lightboxPhotoPath
+    val activeLightboxGame = archivedGames.firstOrNull { it.id == lightboxGameId }
+    if (activeLightboxPhoto != null) {
+        EditorialPhotoLightboxDialog(
+            photoPath = activeLightboxPhoto,
+            title = activeLightboxGame?.let { "Week ${it.sessionWeekNumber} vs ${it.opponentName}" } ?: "Game Highlight",
+            subtitle = activeLightboxGame?.let { "${it.myScore}–${it.oppScore}" }.orEmpty(),
+            onRemovePhoto = if (activeLightboxGame != null) {
+                { onRemoveHighlightPhoto(activeLightboxGame, activeLightboxPhoto) }
+            } else null,
+            onDismiss = {
+                lightboxPhotoPath = null
+                lightboxGameId = null
             }
         )
     }
@@ -1261,10 +1335,15 @@ private fun ScheduleMetricBox(
 @Composable
 private fun AppleSportsGameResultCard(
     activeGame: com.sidelineiq.app.core.model.GameTitle,
-    game: GameSessionEntity
+    game: GameSessionEntity,
+    onPhotoClick: (String) -> Unit,
+    onAddPhotosClick: () -> Unit
 ) {
     val palette = LocalSportsPalette.current
     val oppPreset = TeamCatalog.resolveTeam(game.opponentName, activeGame)
+    val highlightPhotos = remember(game.highlightPhotoPaths) {
+        SidelineMediaStore.decodePhotoPathList(game.highlightPhotoPaths)
+    }
     val won = game.myScore > game.oppScore
     val lost = game.myScore < game.oppScore
     val badgeColor = when {
@@ -1282,7 +1361,7 @@ private fun AppleSportsGameResultCard(
         .trim()
 
     SportsCard(contentPadding = 14.dp) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1340,6 +1419,12 @@ private fun AppleSportsGameResultCard(
                     color = palette.textSecondary
                 )
             }
+
+            EditorialHighlightPhotoStrip(
+                photoPaths = highlightPhotos,
+                onPhotoClick = onPhotoClick,
+                onAddPhotoClick = onAddPhotosClick
+            )
         }
     }
 }
@@ -1466,13 +1551,37 @@ private fun QuickLogCompletedGameSheet(
     defaultOpponent: String,
     weekNumber: Int,
     onDismiss: () -> Unit,
-    onSave: (String, Int, Int, String) -> Unit
+    onSave: (String, Int, Int, String, List<String>) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val palette = LocalSportsPalette.current
     var opponent by rememberSaveable { mutableStateOf(defaultOpponent) }
     var myScore by rememberSaveable { mutableStateOf("") }
     var oppScore by rememberSaveable { mutableStateOf("") }
     var recapNote by rememberSaveable { mutableStateOf("") }
+    var highlightPhotosEncoded by rememberSaveable { mutableStateOf("") }
+    val highlightPhotos = remember(highlightPhotosEncoded) {
+        SidelineMediaStore.decodePhotoPathList(highlightPhotosEncoded)
+    }
+
+    val multiHighlightPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(3)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val imported = uris.mapNotNull { u ->
+                    SidelineMediaStore.importPickerPhotoToInternalMedia(
+                        context = context,
+                        sourceUri = u,
+                        prefix = "game_highlight",
+                        kind = MediaPhotoKind.WIDE_BANNER_OR_HIGHLIGHT
+                    )
+                }
+                highlightPhotosEncoded = SidelineMediaStore.encodePhotoPathList(highlightPhotos + imported)
+            }
+        }
+    }
 
     val quickOpps = remember(activeGame, currentConference, myTeamName) {
         val all = TeamCatalog.teamsForGame(activeGame).filter { !it.name.equals(myTeamName, ignoreCase = true) }
@@ -1535,13 +1644,27 @@ private fun QuickLogCompletedGameSheet(
                 onValueChange = { recapNote = it },
                 label = "Optional highlight or recap note"
             )
+            EditorialHighlightPhotoStrip(
+                photoPaths = highlightPhotos,
+                onPhotoClick = { target ->
+                    highlightPhotosEncoded = SidelineMediaStore.encodePhotoPathList(
+                        highlightPhotos.filterNot { it == target }
+                    )
+                },
+                onAddPhotoClick = {
+                    multiHighlightPicker.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+            )
             Button(
                 onClick = {
                     onSave(
                         opponent.trim().ifBlank { "Opponent" },
                         myScore.toIntOrNull() ?: 0,
                         oppScore.toIntOrNull() ?: 0,
-                        recapNote.trim()
+                        recapNote.trim(),
+                        highlightPhotos
                     )
                 },
                 modifier = Modifier

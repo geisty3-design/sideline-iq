@@ -86,10 +86,17 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.roundToInt
 
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import com.sidelineiq.app.core.media.EditorialAthletePortrait
+import com.sidelineiq.app.core.media.EditorialHighlightPhotoStrip
+import com.sidelineiq.app.core.media.MediaPhotoKind
+
 /**
  * Tab 1 — Apple Sports / ESPN / Sleeper Dynasty & Franchise Hub.
- * Clean team-colored hero banner, zero '--' placeholder boxes, instant opponent-colored matchup card,
- * unified season stat leaders, and recent game recaps.
+ * Clean team-colored hero banner with optional 16:9 stadium photography, zero '--' placeholder boxes,
+ * instant opponent-colored matchup card, unified season stat leaders with athlete portraits, and recent game recaps.
  */
 @Composable
 fun DashboardHomeScreen(
@@ -102,8 +109,9 @@ fun DashboardHomeScreen(
     careerState: CareerVaultUiState,
     onOpenTeamPicker: () -> Unit,
     onSaveTeamLogo: (String) -> Unit,
+    onSaveStadiumBanner: (String) -> Unit,
     onAdvanceWeekOrEditSeason: (Int, Int) -> Unit,
-    onQuickLogGameScore: (String, Int, Int, String) -> Unit,
+    onQuickLogGameScore: (String, Int, Int, String, List<String>) -> Unit,
     onOpenLiveCoach: () -> Unit,
     onNavigateToTab: (DynastyNavTab) -> Unit
 ) {
@@ -121,11 +129,52 @@ fun DashboardHomeScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "team_logo")?.let { path ->
+                SidelineMediaStore.importPickerPhotoToInternalMedia(
+                    context = context,
+                    sourceUri = uri,
+                    prefix = "team_logo",
+                    kind = MediaPhotoKind.PORTRAIT_OR_CREST
+                )?.let { path ->
                     onSaveTeamLogo(path)
                 }
             }
         }
+    }
+
+    val stadiumBannerPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(
+                    context = context,
+                    sourceUri = uri,
+                    prefix = "stadium_banner",
+                    kind = MediaPhotoKind.WIDE_BANNER_OR_HIGHLIGHT
+                )?.let { path ->
+                    onSaveStadiumBanner(path)
+                }
+            }
+        }
+    }
+
+    val stadiumBannerPath = program?.stadiumBannerPath.orEmpty()
+    val wordmarkPath = program?.wordmarkBannerPath.orEmpty()
+    val stadiumBitmapState = androidx.compose.runtime.produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = stadiumBannerPath
+    ) {
+        value = if (stadiumBannerPath.isNotBlank()) {
+            SidelineMediaStore.loadSavedImageBitmap(stadiumBannerPath)
+        } else null
+    }
+    val wordmarkBitmapState = androidx.compose.runtime.produceState<ImageBitmap?>(
+        initialValue = null,
+        key1 = wordmarkPath
+    ) {
+        value = if (wordmarkPath.isNotBlank()) {
+            SidelineMediaStore.loadSavedImageBitmap(wordmarkPath, preferFullColorOrAlpha = true)
+        } else null
     }
 
     val archivedGames = gameDayState.archivedScheduleGames
@@ -161,24 +210,53 @@ fun DashboardHomeScreen(
                 onOpenCareerGames = { onNavigateToTab(DynastyNavTab.VAULT) }
             )
         } else {
-            // ==================== 1. APPLE SPORTS REAL TEAM-COLORED HERO BANNER ====================
+            // ==================== 1. APPLE SPORTS REAL TEAM-COLORED + STADIUM PHOTO HERO BANNER ====================
             val basePrimary = Color(teamPreset.primaryHex)
             val darkStop = Color(
-                red = (basePrimary.red * 0.62f).coerceIn(0f, 1f),
-                green = (basePrimary.green * 0.62f).coerceIn(0f, 1f),
-                blue = (basePrimary.blue * 0.62f).coerceIn(0f, 1f),
+                red = (basePrimary.red * 0.56f).coerceIn(0f, 1f),
+                green = (basePrimary.green * 0.56f).coerceIn(0f, 1f),
+                blue = (basePrimary.blue * 0.58f).coerceIn(0f, 1f),
                 alpha = 1f
             )
-            val heroOnColor = if (basePrimary.luminance() > 0.65f) Color(0xFF0F172A) else Color.White
+            val stadiumBmp = stadiumBitmapState.value
+            val heroOnColor = if (stadiumBmp == null && basePrimary.luminance() > 0.65f) {
+                Color(0xFF0F172A)
+            } else {
+                Color.White
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
                     .background(Brush.linearGradient(listOf(basePrimary, darkStop)))
-                    .padding(20.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (stadiumBmp != null) {
+                    Image(
+                        bitmap = stadiumBmp,
+                        contentDescription = "${teamPreset.fullDisplayName} Stadium",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    // Editorial team-tinted scrim keeping headlines crystal-clear in Light & Dark modes
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        basePrimary.copy(alpha = 0.64f),
+                                        Color(0xFF0B0F17).copy(alpha = 0.88f)
+                                    )
+                                )
+                            )
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -208,8 +286,18 @@ fun DashboardHomeScreen(
                                     "${program?.seasonYear ?: 2027} • Week ${program?.weekNumber ?: 1}"
                                 ).joinToString(" • "),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = heroOnColor.copy(alpha = 0.82f)
+                                color = heroOnColor.copy(alpha = 0.84f)
                             )
+                            wordmarkBitmapState.value?.let { wm ->
+                                Image(
+                                    bitmap = wm,
+                                    contentDescription = "${teamPreset.name} Wordmark",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .height(22.dp)
+                                        .padding(vertical = 1.dp)
+                                )
+                            }
                             Text(
                                 text = teamPreset.fullDisplayName,
                                 style = MaterialTheme.typography.headlineMedium,
@@ -229,31 +317,53 @@ fun DashboardHomeScreen(
                                 text = coachLine,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
-                                color = heroOnColor.copy(alpha = 0.9f)
+                                color = heroOnColor.copy(alpha = 0.92f)
                             )
                         }
 
-                        Surface(
-                            onClick = { showEditSeasonSheet = true },
-                            shape = RoundedCornerShape(10.dp),
-                            color = heroOnColor.copy(alpha = 0.16f)
+                        Column(
+                            horizontalAlignment = Alignment.End,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Surface(
+                                onClick = { showEditSeasonSheet = true },
+                                shape = RoundedCornerShape(10.dp),
+                                color = heroOnColor.copy(alpha = 0.16f)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Edit,
-                                    contentDescription = "Edit Season",
-                                    tint = heroOnColor,
-                                    modifier = Modifier.size(14.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "Edit Season",
+                                        tint = heroOnColor,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "Edit",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = heroOnColor
+                                    )
+                                }
+                            }
+                            Surface(
+                                onClick = {
+                                    stadiumBannerPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                color = heroOnColor.copy(alpha = 0.14f)
+                            ) {
                                 Text(
-                                    text = "Edit",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = if (stadiumBmp != null) "Photo" else "+ Stadium",
+                                    style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = heroOnColor
+                                    color = heroOnColor,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 )
                             }
                         }
@@ -471,6 +581,7 @@ fun DashboardHomeScreen(
                                 category = "PASSING",
                                 playerName = p.playerName,
                                 position = p.position,
+                                photoPath = p.photoPath,
                                 primaryStat = "${p.passYards} YDS",
                                 secondaryStat = "${p.passTouchdowns} TD • ${p.interceptionsThrown} INT"
                             )
@@ -480,6 +591,7 @@ fun DashboardHomeScreen(
                                 category = "RUSHING",
                                 playerName = p.playerName,
                                 position = p.position,
+                                photoPath = p.photoPath,
                                 primaryStat = "${p.rushYards} YDS",
                                 secondaryStat = "${p.rushTouchdowns} TD • ${p.rushAttempts} CAR"
                             )
@@ -489,6 +601,7 @@ fun DashboardHomeScreen(
                                 category = "RECEIVING",
                                 playerName = p.playerName,
                                 position = p.position,
+                                photoPath = p.photoPath,
                                 primaryStat = "${p.receivingYards} YDS",
                                 secondaryStat = "${p.receptions} REC • ${p.receivingTouchdowns} TD"
                             )
@@ -499,6 +612,7 @@ fun DashboardHomeScreen(
                                 category = "DEFENSE",
                                 playerName = p.playerName,
                                 position = p.position,
+                                photoPath = p.photoPath,
                                 primaryStat = "${p.totalTackles} TKL",
                                 secondaryStat = "$sacksFmt SK • ${p.defensiveInterceptions} INT"
                             )
@@ -546,6 +660,7 @@ fun DashboardHomeScreen(
                                 HorizontalDivider(thickness = 1.dp, color = palette.hairline)
                             }
                             val opp = TeamCatalog.resolveTeam(g.opponentName, activeGame)
+                            val highlightCount = SidelineMediaStore.decodePhotoPathList(g.highlightPhotoPaths).size
                             val won = g.myScore > g.oppScore
                             val lost = g.myScore < g.oppScore
                             val badgeColor = when {
@@ -559,7 +674,9 @@ fun DashboardHomeScreen(
                                 else -> "T"
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onNavigateToTab(DynastyNavTab.GAMES) },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -576,14 +693,23 @@ fun DashboardHomeScreen(
                                         modifier = Modifier.width(42.dp)
                                     )
                                     TeamCrestBadge(teamPreset = opp, size = 32.dp)
-                                    Text(
-                                        text = g.opponentName,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = palette.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                    Column {
+                                        Text(
+                                            text = g.opponentName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = palette.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (highlightCount > 0) {
+                                            Text(
+                                                text = "$highlightCount highlight ${if (highlightCount == 1) "photo" else "photos"}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.teamAccent
+                                            )
+                                        }
+                                    }
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
@@ -668,8 +794,8 @@ fun DashboardHomeScreen(
             weekNumber = program?.weekNumber ?: 1,
             defaultOpponent = gameDayState.session?.takeIf { !it.isArchivedCompletedGame }?.opponentName.orEmpty(),
             onDismiss = { showLogScoreSheet = false },
-            onSave = { opp, myPts, oppPts, note ->
-                onQuickLogGameScore(opp, myPts, oppPts, note)
+            onSave = { opp, myPts, oppPts, note, photos ->
+                onQuickLogGameScore(opp, myPts, oppPts, note, photos)
                 showLogScoreSheet = false
             }
         )
@@ -680,6 +806,10 @@ fun DashboardHomeScreen(
             teamName = teamPreset.fullDisplayName,
             currentYear = program.seasonYear,
             currentWeek = program.weekNumber,
+            hasStadiumPhoto = program.stadiumBannerPath.isNotBlank(),
+            onClearStadiumPhoto = {
+                onSaveStadiumBanner("")
+            },
             onSwitchOrChangeTeam = {
                 showEditSeasonSheet = false
                 onOpenTeamPicker()
@@ -725,7 +855,7 @@ private fun WelcomeTeamOnboardingCard(
                     color = palette.textPrimary
                 )
                 Text(
-                    text = "Choose from 85+ FBS college programs and all 32 NFL franchises — or build a custom school — to theme the app in your real team colors.",
+                    text = "Choose from all 136+ FBS college programs and all 32 NFL franchises — or create a custom TeamBuilder school — to theme the app in your real team colors.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
@@ -818,15 +948,22 @@ private fun LeaderStatRow(
     category: String,
     playerName: String,
     position: String,
+    photoPath: String,
     primaryStat: String,
     secondaryStat: String
 ) {
     val palette = LocalSportsPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        EditorialAthletePortrait(
+            photoPath = photoPath,
+            fallbackBadgeText = position,
+            size = 42.dp,
+            cornerRadius = 12.dp
+        )
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = category,
@@ -858,7 +995,7 @@ private fun LeaderStatRow(
 }
 
 /**
- * Shared Top-Bar Save Switcher & Real College / NFL Team Picker Bottom Sheet.
+ * Shared Top-Bar Save Switcher, Full 136+ FBS / 32-NFL Team Picker & [W015.4] Custom TeamBuilder Brand Studio.
  */
 @Composable
 fun TeamAndSavePickerSheet(
@@ -872,9 +1009,15 @@ fun TeamAndSavePickerSheet(
         conferenceOrDiv: String,
         coachName: String,
         seasonYear: Int,
-        customColorHex: Long
+        customColorHex: Long,
+        customSecondaryHex: Long,
+        teamLogoPath: String?,
+        wordmarkBannerPath: String?,
+        stadiumBannerPath: String?
     ) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val palette = LocalSportsPalette.current
     var selectedGameIdx by rememberSaveable {
         mutableIntStateOf(if (activeGame == GameTitle.MADDEN_27) 1 else 0)
@@ -888,10 +1031,63 @@ fun TeamAndSavePickerSheet(
     var customTeamName by rememberSaveable { mutableStateOf("") }
     var customConference by rememberSaveable { mutableStateOf("") }
     var customSwatchHex by rememberSaveable { mutableLongStateOf(TeamCatalog.CUSTOM_COLOR_SWATCHES.first().second) }
+    var customSecondaryHex by rememberSaveable { mutableLongStateOf(0xFFF8FAFCL) }
+    var customPrimaryHexInput by rememberSaveable {
+        mutableStateOf(TeamCatalog.formatHexRgb(TeamCatalog.CUSTOM_COLOR_SWATCHES.first().second))
+    }
+    var customSecondaryHexInput by rememberSaveable { mutableStateOf("#F8FAFC") }
+    var customCrestPath by rememberSaveable { mutableStateOf("") }
+    var customWordmarkPath by rememberSaveable { mutableStateOf("") }
+    var customStadiumPath by rememberSaveable { mutableStateOf("") }
 
     var coachName by rememberSaveable { mutableStateOf("") }
     var yearInput by rememberSaveable { mutableStateOf("2027") }
     var stagedPreset by remember(selectedGameIdx) { mutableStateOf<SportsTeamPreset?>(null) }
+
+    val customCrestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(
+                    context = context,
+                    sourceUri = uri,
+                    prefix = "crest_teambuilder",
+                    kind = MediaPhotoKind.PORTRAIT_OR_CREST
+                )?.let { customCrestPath = it }
+            }
+        }
+    }
+
+    val customWordmarkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(
+                    context = context,
+                    sourceUri = uri,
+                    prefix = "wordmark_teambuilder",
+                    kind = MediaPhotoKind.PORTRAIT_OR_CREST
+                )?.let { customWordmarkPath = it }
+            }
+        }
+    }
+
+    val customStadiumLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(
+                    context = context,
+                    sourceUri = uri,
+                    prefix = "stadium_teambuilder",
+                    kind = MediaPhotoKind.WIDE_BANNER_OR_HIGHLIGHT
+                )?.let { customStadiumPath = it }
+            }
+        }
+    }
 
     val dynastySaves = savedCampaigns.filter { it.linkedSidelineGameName.isNotBlank() }
 
@@ -1030,7 +1226,7 @@ fun TeamAndSavePickerSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isCustomBuilder) "Custom TeamBuilder Team" else "Select Real Team (${filteredTeams.size})",
+                    text = if (isCustomBuilder) "Custom TeamBuilder Brand Studio" else "Select Real Team (${filteredTeams.size})",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = palette.textPrimary
@@ -1045,73 +1241,259 @@ fun TeamAndSavePickerSheet(
             }
 
             if (isCustomBuilder) {
-                SportsTextField(
-                    value = customTeamName,
-                    onValueChange = { customTeamName = it },
-                    label = "School or Franchise Name"
-                )
-                SportsTextField(
-                    value = customConference,
-                    onValueChange = { customConference = it },
-                    label = "Conference or Division (e.g. Big Ten, AFC West)"
-                )
-                Text("Primary Team Color", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-                Row(
+                val previewPreset = remember(customTeamName, customConference, chosenGame, customSwatchHex, customSecondaryHex) {
+                    TeamCatalog.resolveTeam(
+                        rawName = customTeamName.ifBlank { "Custom Team" },
+                        preferredGame = chosenGame,
+                        customColorOverrideHex = customSwatchHex,
+                        customSecondaryOverrideHex = customSecondaryHex
+                    ).copy(conferenceOrDivision = customConference.trim())
+                }
+
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    TeamCatalog.CUSTOM_COLOR_SWATCHES.forEach { (_, hex) ->
-                        val picked = customSwatchHex == hex
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color(hex))
-                                .border(
-                                    width = if (picked) 3.dp else 1.dp,
-                                    color = if (picked) palette.textPrimary else palette.hairline,
-                                    shape = CircleShape
+                    // Live TeamBuilder Brand Preview Card
+                    val prevBg = Color(customSwatchHex)
+                    val prevOn = if (prevBg.luminance() > 0.62f) Color(0xFF0F172A) else Color.White
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        prevBg,
+                                        Color(
+                                            red = (prevBg.red * 0.62f).coerceIn(0f, 1f),
+                                            green = (prevBg.green * 0.62f).coerceIn(0f, 1f),
+                                            blue = (prevBg.blue * 0.62f).coerceIn(0f, 1f),
+                                            alpha = 1f
+                                        )
+                                    )
                                 )
-                                .clickable { customSwatchHex = hex },
-                            contentAlignment = Alignment.Center
+                            )
+                            .border(1.5.dp, Color(customSecondaryHex).copy(alpha = 0.7f), RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TeamCrestBadge(teamPreset = previewPreset, logoPath = customCrestPath, size = 46.dp)
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = customTeamName.ifBlank { "Your TeamBuilder School" },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = prevOn,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    chosenGame.shortLabel,
+                                    customConference.takeIf { it.isNotBlank() },
+                                    if (customStadiumPath.isNotBlank()) "Stadium Photo Ready" else null
+                                ).joinToString(" • "),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = prevOn.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+
+                    SportsTextField(
+                        value = customTeamName,
+                        onValueChange = { customTeamName = it },
+                        label = "School or Franchise Name"
+                    )
+                    SportsTextField(
+                        value = customConference,
+                        onValueChange = { customConference = it },
+                        label = "Conference or Division (e.g. SEC, Big Ten, AFC West)"
+                    )
+
+                    // Brand Asset Uploads: Crest Logo, Wordmark, Stadium Hero Photo
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                customCrestLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.hairline),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
                         ) {
-                            if (picked) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
+                            Text(
+                                text = if (customCrestPath.isNotBlank()) "✓ Crest" else "+ Crest",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (customCrestPath.isNotBlank()) palette.winGreen else palette.textPrimary
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                customWordmarkLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                 )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.hairline),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = if (customWordmarkPath.isNotBlank()) "✓ Wordmark" else "+ Wordmark",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (customWordmarkPath.isNotBlank()) palette.winGreen else palette.textPrimary
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                customStadiumLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.hairline),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = if (customStadiumPath.isNotBlank()) "✓ Stadium" else "+ Stadium",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (customStadiumPath.isNotBlank()) palette.winGreen else palette.textPrimary
+                            )
+                        }
+                    }
+
+                    // Primary + Secondary Hex Inputs & Swatches
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SportsTextField(
+                            value = customPrimaryHexInput,
+                            onValueChange = { raw ->
+                                customPrimaryHexInput = raw
+                                TeamCatalog.parseHexColorOrNull(raw)?.let { customSwatchHex = it }
+                            },
+                            label = "Primary #RRGGBB",
+                            modifier = Modifier.weight(1f)
+                        )
+                        SportsTextField(
+                            value = customSecondaryHexInput,
+                            onValueChange = { raw ->
+                                customSecondaryHexInput = raw
+                                TeamCatalog.parseHexColorOrNull(raw)?.let { customSecondaryHex = it }
+                            },
+                            label = "Secondary #RRGGBB",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Text("Primary Color Swatches", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        TeamCatalog.CUSTOM_COLOR_SWATCHES.forEach { (_, hex) ->
+                            val picked = customSwatchHex == hex
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex))
+                                    .border(
+                                        width = if (picked) 2.5.dp else 1.dp,
+                                        color = if (picked) palette.textPrimary else palette.hairline,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        customSwatchHex = hex
+                                        customPrimaryHexInput = TeamCatalog.formatHexRgb(hex)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (picked) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                Button(
-                    onClick = {
-                        if (customTeamName.isNotBlank()) {
-                            onSelectTeamAndLaunchSave(
-                                chosenGame,
-                                customTeamName.trim(),
-                                customConference.trim(),
-                                coachName.trim(),
-                                yearInput.toIntOrNull() ?: 2027,
-                                customSwatchHex
+
+                    Text("Secondary Trim Swatches", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    val secondaryChoices = remember {
+                        listOf(0xFFF8FAFCL to "White", 0xFFC5B783L to "Vegas Gold", 0xFFF59E0BL to "Amber Gold", 0xFF94A3B8L to "Silver", 0xFF111111L to "Onyx") +
+                            TeamCatalog.CUSTOM_COLOR_SWATCHES.map { it.second to it.first }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        secondaryChoices.forEach { (hex, _) ->
+                            val picked = customSecondaryHex == hex
+                            Box(
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(hex))
+                                    .border(
+                                        width = if (picked) 2.5.dp else 1.dp,
+                                        color = if (picked) palette.teamAccent else palette.hairline,
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        customSecondaryHex = hex
+                                        customSecondaryHexInput = TeamCatalog.formatHexRgb(hex)
+                                    }
                             )
-                            onDismiss()
                         }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(customSwatchHex),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Launch Custom Save", fontWeight = FontWeight.Bold)
+                    }
+
+                    val launchBtnColor = Color(customSwatchHex)
+                    val launchOnBtn = if (launchBtnColor.luminance() > 0.62f) Color(0xFF0F172A) else Color.White
+                    Button(
+                        onClick = {
+                            if (customTeamName.isNotBlank()) {
+                                onSelectTeamAndLaunchSave(
+                                    chosenGame,
+                                    customTeamName.trim(),
+                                    customConference.trim(),
+                                    coachName.trim(),
+                                    yearInput.toIntOrNull() ?: 2027,
+                                    customSwatchHex,
+                                    customSecondaryHex,
+                                    customCrestPath.ifBlank { null },
+                                    customWordmarkPath.ifBlank { null },
+                                    customStadiumPath.ifBlank { null }
+                                )
+                                onDismiss()
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = launchBtnColor,
+                            contentColor = launchOnBtn
+                        )
+                    ) {
+                        Text("Launch Custom TeamBuilder Save", fontWeight = FontWeight.Bold)
+                    }
                 }
             } else {
                 SportsTextField(
@@ -1156,7 +1538,11 @@ fun TeamAndSavePickerSheet(
                                     preset.conferenceOrDivision,
                                     coachName.trim(),
                                     yearInput.toIntOrNull() ?: 2027,
-                                    0L
+                                    0L,
+                                    0L,
+                                    null,
+                                    null,
+                                    null
                                 )
                                 onDismiss()
                             },
@@ -1219,13 +1605,37 @@ private fun HomeQuickScoreSheet(
     weekNumber: Int,
     defaultOpponent: String,
     onDismiss: () -> Unit,
-    onSave: (String, Int, Int, String) -> Unit
+    onSave: (String, Int, Int, String, List<String>) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val palette = LocalSportsPalette.current
     var opponent by rememberSaveable { mutableStateOf(defaultOpponent) }
     var myScore by rememberSaveable { mutableStateOf("") }
     var oppScore by rememberSaveable { mutableStateOf("") }
     var recapNote by rememberSaveable { mutableStateOf("") }
+    var highlightPhotosEncoded by rememberSaveable { mutableStateOf("") }
+    val highlightPhotos = remember(highlightPhotosEncoded) {
+        SidelineMediaStore.decodePhotoPathList(highlightPhotosEncoded)
+    }
+
+    val multiHighlightLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(3)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val imported = uris.mapNotNull { u ->
+                    SidelineMediaStore.importPickerPhotoToInternalMedia(
+                        context = context,
+                        sourceUri = u,
+                        prefix = "game_highlight",
+                        kind = MediaPhotoKind.WIDE_BANNER_OR_HIGHLIGHT
+                    )
+                }
+                highlightPhotosEncoded = SidelineMediaStore.encodePhotoPathList(highlightPhotos + imported)
+            }
+        }
+    }
 
     val quickConferenceOpponents = remember(activeGame, currentConference, myTeamPreset.name) {
         val all = TeamCatalog.teamsForGame(activeGame).filter { !it.name.equals(myTeamPreset.name, ignoreCase = true) }
@@ -1295,13 +1705,28 @@ private fun HomeQuickScoreSheet(
                 label = "Optional highlight note (e.g. OT thriller, 4 TD)"
             )
 
+            EditorialHighlightPhotoStrip(
+                photoPaths = highlightPhotos,
+                onPhotoClick = { target ->
+                    highlightPhotosEncoded = SidelineMediaStore.encodePhotoPathList(
+                        highlightPhotos.filterNot { it == target }
+                    )
+                },
+                onAddPhotoClick = {
+                    multiHighlightLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                }
+            )
+
             Button(
                 onClick = {
                     onSave(
                         opponent.trim().ifBlank { "Opponent" },
                         myScore.toIntOrNull() ?: 0,
                         oppScore.toIntOrNull() ?: 0,
-                        recapNote.trim()
+                        recapNote.trim(),
+                        highlightPhotos
                     )
                 },
                 modifier = Modifier
@@ -1325,6 +1750,8 @@ private fun EditSeasonYearWeekSheet(
     teamName: String,
     currentYear: Int,
     currentWeek: Int,
+    hasStadiumPhoto: Boolean,
+    onClearStadiumPhoto: () -> Unit,
     onSwitchOrChangeTeam: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (Int, Int) -> Unit
@@ -1365,6 +1792,16 @@ private fun EditSeasonYearWeekSheet(
                     isNumeric = true,
                     modifier = Modifier.weight(1f)
                 )
+            }
+            if (hasStadiumPhoto) {
+                TextButton(
+                    onClick = {
+                        onClearStadiumPhoto()
+                        onDismiss()
+                    }
+                ) {
+                    Text("Remove Stadium Banner Photo", color = palette.lossRed)
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
