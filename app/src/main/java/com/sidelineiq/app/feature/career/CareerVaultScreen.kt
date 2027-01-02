@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -57,6 +58,7 @@ import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
 import com.sidelineiq.app.core.designsystem.OledTrueBlack
 import com.sidelineiq.app.core.designsystem.SidelineCard
 import com.sidelineiq.app.core.designsystem.SidelineCardBorder
+import com.sidelineiq.app.core.designsystem.SidelineCardElevated
 import com.sidelineiq.app.core.designsystem.SidelineHapticCue
 import com.sidelineiq.app.core.designsystem.SidelineTextField
 import com.sidelineiq.app.core.designsystem.TacticalAmber
@@ -72,6 +74,122 @@ import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
 import com.sidelineiq.app.domain.career.CareerSpreadsheetEngine
 import com.sidelineiq.app.domain.career.SpreadsheetWorkbookTab
 import kotlinx.coroutines.launch
+
+@Composable
+fun CareerVaultFullScreen(
+    contentPadding: PaddingValues,
+    state: CareerVaultUiState,
+    onSelectTab: (CareerVaultDeckTab) -> Unit,
+    onSelectStatusFilter: (String?) -> Unit,
+    onSelectStatFilter: (StatCategoryFilter) -> Unit,
+    onSelectWorkbookTab: (SpreadsheetWorkbookTab) -> Unit,
+    onSelectCustomSheetName: (String) -> Unit,
+    onSaveCampaign: (Long, String, String, String, String, String, Int, String, String, String, String) -> Unit,
+    onUpdateCampaignCoverPhoto: (GamingCampaignEntity, String) -> Unit,
+    onUpdatePlayerStatPhoto: (PlayerStatLineEntity, String) -> Unit,
+    onActivateCampaignOnSideline: (GamingCampaignEntity) -> Unit,
+    onDeleteCampaign: (GamingCampaignEntity) -> Unit,
+    onSaveSeasonRecord: (Long, Int, String, Int, Int, Int, Int, Int, Int, Int, String, Boolean, String, String) -> Unit,
+    onDeleteSeasonRecord: (DynastySeasonRecordEntity) -> Unit,
+    onSavePlayerStatLine: (PlayerStatLineEntity) -> Unit,
+    onQuickBumpStat: (PlayerStatLineEntity, Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Unit,
+    onDeletePlayerStatLine: (PlayerStatLineEntity) -> Unit,
+    onSaveCustomSheetRow: (Long, String, String, String, String, String, String, String, Boolean) -> Unit,
+    onDeleteCustomSheetRow: (CustomSpreadsheetRowEntity) -> Unit,
+    onExportActiveCsv: () -> Unit,
+    onImportCustomCsv: (String) -> Unit,
+    onCopyTsvToClipboard: (Boolean) -> Unit,
+    onOpenGoogleSheet: (String) -> Unit,
+    onSaveGoogleSheetUrl: (String) -> Unit
+) {
+    val sum = state.summary
+    val recordCompact = buildString {
+        append("${sum.allTimeWins}-${sum.allTimeLosses}")
+        if (sum.allTimeTies > 0) append("-${sum.allTimeTies}")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = SidelineCard,
+            border = BorderStroke(1.dp, SidelineCardBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VaultStatPill("Games / Saves", "${sum.totalCampaigns}", CfbEmerald, Modifier.weight(1f))
+                VaultStatPill("All-Time W-L", recordCompact, Color.White, Modifier.weight(1.2f))
+                VaultStatPill("Titles", "${sum.totalChampionships}", TacticalAmber, Modifier.weight(0.9f))
+                VaultStatPill("Stat Cards", "${sum.totalStatLinesLogged}", MaddenElectricBlue, Modifier.weight(1f))
+            }
+        }
+
+        CareerVaultBottomThumbDeck(
+            state = state,
+            onSelectTab = onSelectTab,
+            onSelectStatusFilter = onSelectStatusFilter,
+            onSelectStatFilter = onSelectStatFilter,
+            onSelectWorkbookTab = onSelectWorkbookTab,
+            onSelectCustomSheetName = onSelectCustomSheetName,
+            onSaveCampaign = onSaveCampaign,
+            onUpdateCampaignCoverPhoto = onUpdateCampaignCoverPhoto,
+            onUpdatePlayerStatPhoto = onUpdatePlayerStatPhoto,
+            onActivateCampaignOnSideline = onActivateCampaignOnSideline,
+            onDeleteCampaign = onDeleteCampaign,
+            onSaveSeasonRecord = onSaveSeasonRecord,
+            onDeleteSeasonRecord = onDeleteSeasonRecord,
+            onSavePlayerStatLine = onSavePlayerStatLine,
+            onQuickBumpStat = onQuickBumpStat,
+            onDeletePlayerStatLine = onDeletePlayerStatLine,
+            onSaveCustomSheetRow = onSaveCustomSheetRow,
+            onDeleteCustomSheetRow = onDeleteCustomSheetRow,
+            onExportActiveCsv = onExportActiveCsv,
+            onImportCustomCsv = onImportCustomCsv,
+            onCopyTsvToClipboard = onCopyTsvToClipboard,
+            onOpenGoogleSheet = onOpenGoogleSheet,
+            onSaveGoogleSheetUrl = onSaveGoogleSheetUrl
+        )
+    }
+}
+
+@Composable
+private fun VaultStatPill(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = SidelineCardElevated,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = HudMutedText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.ExtraBold,
+                color = valueColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
 
 @Composable
 fun ColumnScope.CareerVaultTopReadOnlyHud(state: CareerVaultUiState) {

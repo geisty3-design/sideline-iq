@@ -434,6 +434,153 @@ class GameDayViewModel(
         onlyStarredPlaysFlow.value = !onlyStarredPlaysFlow.value
     }
 
+    /**
+     * Fast 4-field Team Profile setup without forcing an immediate live in-game session.
+     */
+    fun saveTeamProfileOnly(
+        teamName: String,
+        conferenceOrDiv: String,
+        seasonYear: Int,
+        weekNumber: Int,
+        offensivePlaybook: String = "",
+        defensivePlaybook: String = "",
+        teamLogoPath: String? = null
+    ) {
+        val activeGame = uiState.value.activeGame
+        viewModelScope.launch {
+            gameDayRepo.ensureOrSaveProgram(
+                gameTitle = activeGame,
+                teamName = teamName,
+                seasonYear = seasonYear,
+                weekNumber = weekNumber,
+                conferenceOrDivision = conferenceOrDiv,
+                offensivePlaybook = offensivePlaybook,
+                defensivePlaybook = defensivePlaybook,
+                teamLogoPath = teamLogoPath
+            )
+            statusBannerFlow.value = "Updated ${teamName.ifBlank { "My Team" }} profile."
+        }
+    }
+
+    /**
+     * Fast 4-second Game Result Logger from Home Dashboard or Schedule & Recaps:
+     * logs the completed game score + recap note directly into Schedule, Season W-L Record, and Spreadsheets!
+     */
+    fun quickLogCompletedGame(
+        opponentName: String,
+        myScore: Int,
+        oppScore: Int,
+        recapNote: String
+    ) {
+        val state = uiState.value
+        val game = state.activeGame
+        val existingProg = state.program
+        viewModelScope.launch {
+            val progId = existingProg?.id ?: gameDayRepo.ensureOrSaveProgram(
+                gameTitle = game,
+                teamName = "My Team",
+                seasonYear = 2027,
+                weekNumber = 1,
+                conferenceOrDivision = "",
+                offensivePlaybook = "",
+                defensivePlaybook = ""
+            )
+            val freshProg = gameDayRepo.getActiveProgramOnce(game)
+            val wk = freshProg?.weekNumber ?: (state.archivedScheduleGames.size + 1)
+            val cleanOpp = opponentName.trim().ifBlank { "Opponent" }
+            val resultTag = when {
+                myScore > oppScore -> "Win ($myScore-$oppScore)"
+                myScore < oppScore -> "Loss ($myScore-$oppScore)"
+                else -> "Tie ($myScore-$oppScore)"
+            }
+            val headline = if (recapNote.isNotBlank()) {
+                "$resultTag vs $cleanOpp | ${recapNote.trim()}"
+            } else {
+                "$resultTag vs $cleanOpp in Week $wk"
+            }
+
+            gameDayRepo.startNewOrUpdateSession(
+                GameSessionEntity(
+                    programId = progId,
+                    opponentName = cleanOpp,
+                    myScore = myScore.coerceAtLeast(0),
+                    oppScore = oppScore.coerceAtLeast(0),
+                    quarter = 4,
+                    clockSecondsRemaining = 0,
+                    myTimeouts = 0,
+                    oppTimeouts = 0,
+                    isArchivedCompletedGame = true,
+                    completedRecapHeadline = headline,
+                    sessionWeekNumber = wk
+                )
+            )
+
+            // Sync into Career Vault Season Record & Stats Spreadsheet automatically
+            val campaigns = careerVaultRepo.campaignsFlow.first()
+            val linkedCamp = campaigns.firstOrNull { it.linkedSidelineGameName == game.name } ?: run {
+                val created = GamingCampaignEntity(
+                    campaignTitle = "${freshProg?.teamName ?: "My Team"} ${game.modeLabel}",
+                    gameName = game.shortLabel,
+                    linkedSidelineGameName = game.name,
+                    teamOrCharacterName = freshProg?.teamName ?: "My Team",
+                    currentSeasonYear = freshProg?.seasonYear ?: 2027,
+                    statusLabel = "ACTIVE"
+                )
+                val newId = careerVaultRepo.saveCampaign(created)
+                created.copy(id = newId)
+            }
+            val seasonYr = freshProg?.seasonYear ?: 2027
+            val existingSeasons = careerVaultRepo.seasonRecordsFlow.first()
+            val matchingSeason = existingSeasons.firstOrNull {
+                it.campaignId == linkedCamp.id && it.seasonYear == seasonYr
+            }
+            val won = myScore > oppScore
+            val lost = myScore < oppScore
+            val tied = myScore == oppScore
+            val updatedSeason = if (matchingSeason != null) {
+                matchingSeason.copy(
+                    wins = matchingSeason.wins + (if (won) 1 else 0),
+                    losses = matchingSeason.losses + (if (lost) 1 else 0),
+                    ties = matchingSeason.ties + (if (tied) 1 else 0),
+                    pointsFor = matchingSeason.pointsFor + myScore,
+                    pointsAgainst = matchingSeason.pointsAgainst + oppScore,
+                    awardOrStorylineNotes = "Week $wk: $myScore-$oppScore vs $cleanOpp"
+                )
+            } else {
+                DynastySeasonRecordEntity(
+                    campaignId = linkedCamp.id,
+                    seasonYear = seasonYr,
+                    teamName = freshProg?.teamName ?: "My Team",
+                    wins = if (won) 1 else 0,
+                    losses = if (lost) 1 else 0,
+                    ties = if (tied) 1 else 0,
+                    confWins = 0,
+                    confLosses = 0,
+                    pointsFor = myScore,
+                    pointsAgainst = oppScore,
+                    postseasonResult = "",
+                    wonChampionship = false,
+                    recruitingOrDraftRank = "",
+                    awardOrStorylineNotes = "Week $wk: $myScore-$oppScore vs $cleanOpp"
+                )
+            }
+            careerVaultRepo.saveSeasonRecord(updatedSeason)
+
+            if (freshProg != null) {
+                gameDayRepo.ensureOrSaveProgram(
+                    gameTitle = game,
+                    teamName = freshProg.teamName,
+                    seasonYear = freshProg.seasonYear,
+                    weekNumber = (freshProg.weekNumber + 1).coerceAtMost(25),
+                    conferenceOrDivision = freshProg.conferenceOrDivision,
+                    offensivePlaybook = freshProg.offensivePlaybook,
+                    defensivePlaybook = freshProg.defensivePlaybook,
+                    teamLogoPath = freshProg.teamLogoPath
+                )
+            }
+        }
+    }
+
     fun stepKickerKpw(delta: Int) {
         val next = (uiState.value.kickerKpw + delta).coerceIn(70, 99)
         viewModelScope.launch { prefsRepo.setKickerKpw(next) }

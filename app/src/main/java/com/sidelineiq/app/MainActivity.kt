@@ -28,31 +28,30 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import com.sidelineiq.app.core.designsystem.BottomNavSection
+import com.sidelineiq.app.core.designsystem.DynastyAppScaffold
+import com.sidelineiq.app.core.designsystem.DynastyNavTab
 import com.sidelineiq.app.core.designsystem.SidelineErgonomicsConfig
 import com.sidelineiq.app.core.designsystem.SidelineIqTheme
-import com.sidelineiq.app.core.designsystem.ThumbZoneScaffold
 import com.sidelineiq.app.core.designsystem.rememberIsTheaterDarkRoom
 import com.sidelineiq.app.core.designsystem.rememberLtpoFramePacingController
 import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.navigation.CareerVaultRoute
-import com.sidelineiq.app.core.navigation.CfbDynastyHubRoute
-import com.sidelineiq.app.core.navigation.GameDayRoute
-import com.sidelineiq.app.core.navigation.MaddenFranchiseHubRoute
+import com.sidelineiq.app.core.navigation.DashboardHomeRoute
+import com.sidelineiq.app.core.navigation.GamesAndCoachRoute
+import com.sidelineiq.app.core.navigation.ScoutingHubRoute
+import com.sidelineiq.app.core.navigation.TeamRosterRoute
 import com.sidelineiq.app.data.backup.SidelineDatabaseBackupManager
-import com.sidelineiq.app.feature.career.CareerVaultBottomThumbDeck
-import com.sidelineiq.app.feature.career.CareerVaultTopReadOnlyHud
+import com.sidelineiq.app.feature.career.CareerVaultFullScreen
 import com.sidelineiq.app.feature.career.CareerVaultViewModel
-import com.sidelineiq.app.feature.cfb27.CfbDynastyBottomThumbDeck
-import com.sidelineiq.app.feature.cfb27.CfbDynastyTopReadOnlyHud
 import com.sidelineiq.app.feature.cfb27.CfbDynastyViewModel
-import com.sidelineiq.app.feature.gameday.GameDayBottomThumbDeck
-import com.sidelineiq.app.feature.gameday.GameDayTopReadOnlyHud
 import com.sidelineiq.app.feature.gameday.GameDayViewModel
-import com.sidelineiq.app.feature.madden27.MaddenFranchiseBottomThumbDeck
-import com.sidelineiq.app.feature.madden27.MaddenFranchiseTopReadOnlyHud
+import com.sidelineiq.app.feature.gameday.GamesAndCoachScreen
+import com.sidelineiq.app.feature.gameday.LiveCoachPullUpBottomSheet
+import com.sidelineiq.app.feature.home.DashboardHomeScreen
 import com.sidelineiq.app.feature.madden27.MaddenFranchiseViewModel
+import com.sidelineiq.app.feature.roster.TeamRosterHubScreen
+import com.sidelineiq.app.feature.scouting.ScoutingAndTradesScreen
 import com.sidelineiq.app.feature.tvocr.TvOcrBottomSheet
 import com.sidelineiq.app.feature.tvocr.TvOcrViewModel
 import com.sidelineiq.app.feature.updater.OtaStage
@@ -170,6 +169,7 @@ fun SidelineIqRootApp(
 
     var showTvOcrSheet by rememberSaveable { mutableStateOf(false) }
     var showWaveUpdaterSheet by rememberSaveable { mutableStateOf(false) }
+    var showLiveCoachSheet by rememberSaveable { mutableStateOf(false) }
     var hasAutoPromptedThisSession by rememberSaveable { mutableStateOf(false) }
     var backupStatusBanner by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCsvImportSheetName by rememberSaveable { mutableStateOf("Imported CSV Sheet") }
@@ -182,7 +182,7 @@ fun SidelineIqRootApp(
             scope.launch {
                 container.backupManager.exportToDocumentUri(uri)
                     .onSuccess { count ->
-                        backupStatusBanner = "Exported full JSON backup ($count total records across 15 tables)."
+                        backupStatusBanner = "Exported full JSON backup ($count total records)."
                     }
                     .onFailure { err ->
                         backupStatusBanner = "Backup export failed: ${err.message}"
@@ -199,7 +199,7 @@ fun SidelineIqRootApp(
             scope.launch {
                 container.backupManager.restoreFromDocumentUri(uri)
                     .onSuccess { count ->
-                        backupStatusBanner = "Restored full JSON backup ($count records loaded into Room WAL DB)."
+                        backupStatusBanner = "Restored full JSON backup ($count records loaded)."
                     }
                     .onFailure { err ->
                         backupStatusBanner = "Backup restore failed: ${err.message}"
@@ -252,57 +252,54 @@ fun SidelineIqRootApp(
 
     val hasUpdateReady = waveState.stage == OtaStage.READY_TO_INSTALL ||
         waveState.stage == OtaStage.UPDATE_AVAILABLE
-    val wavePillText = if (hasUpdateReady) {
-        "W%03d↑".format(waveState.latestRelease?.remoteWaveNumber ?: (waveState.installedWave + 1))
-    } else {
-        val star = if (waveState.installedWave > 0 && waveState.installedWave % 5 == 0) "★" else ""
-        "W%03d%s".format(waveState.installedWave, star)
-    }
+    val versionPillLabel = "v1.${waveState.installedWave}"
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRouteName = backStackEntry?.destination?.route.orEmpty()
-    val activeSection = when {
-        currentRouteName.contains("CareerVaultRoute") -> BottomNavSection.STATS_AND_SHEETS
-        currentRouteName.contains("GameDayRoute") || currentRouteName.isEmpty() -> BottomNavSection.GAME_DAY
-        else -> BottomNavSection.PROGRAM_OFFICE
+    val activeTab = when {
+        currentRouteName.contains("TeamRosterRoute") -> DynastyNavTab.ROSTER
+        currentRouteName.contains("ScoutingHubRoute") -> DynastyNavTab.SCOUTING
+        currentRouteName.contains("GamesAndCoachRoute") -> DynastyNavTab.GAMES
+        currentRouteName.contains("CareerVaultRoute") -> DynastyNavTab.VAULT
+        else -> DynastyNavTab.HOME
     }
 
-    fun navigateToSection(section: BottomNavSection) {
-        when (section) {
-            BottomNavSection.GAME_DAY -> {
-                navController.navigate(GameDayRoute) {
-                    popUpTo<GameDayRoute> { inclusive = false }
+    fun navigateToTab(tab: DynastyNavTab) {
+        when (tab) {
+            DynastyNavTab.HOME -> {
+                navController.navigate(DashboardHomeRoute) {
+                    popUpTo<DashboardHomeRoute> { inclusive = false }
                     launchSingleTop = true
                 }
             }
-            BottomNavSection.PROGRAM_OFFICE -> {
-                if (activeGame == GameTitle.CFB_27) {
-                    navController.navigate(CfbDynastyHubRoute) {
-                        popUpTo<GameDayRoute> { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                } else {
-                    navController.navigate(MaddenFranchiseHubRoute) {
-                        popUpTo<GameDayRoute> { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
-            }
-            BottomNavSection.STATS_AND_SHEETS -> {
-                navController.navigate(CareerVaultRoute) {
-                    popUpTo<GameDayRoute> { saveState = true }
+            DynastyNavTab.ROSTER -> {
+                navController.navigate(TeamRosterRoute) {
+                    popUpTo<DashboardHomeRoute> { saveState = true }
                     launchSingleTop = true
                     restoreState = true
                 }
             }
-        }
-    }
-
-    LaunchedEffect(activeGame) {
-        if (activeSection == BottomNavSection.PROGRAM_OFFICE) {
-            navigateToSection(BottomNavSection.PROGRAM_OFFICE)
+            DynastyNavTab.SCOUTING -> {
+                navController.navigate(ScoutingHubRoute) {
+                    popUpTo<DashboardHomeRoute> { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+            DynastyNavTab.GAMES -> {
+                navController.navigate(GamesAndCoachRoute) {
+                    popUpTo<DashboardHomeRoute> { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
+            DynastyNavTab.VAULT -> {
+                navController.navigate(CareerVaultRoute) {
+                    popUpTo<DashboardHomeRoute> { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
         }
     }
 
@@ -313,205 +310,214 @@ fun SidelineIqRootApp(
     )
 
     SidelineIqTheme(activeGame = activeGame, ergonomics = ergonomics) {
-        NavHost(
-            navController = navController,
-            startDestination = GameDayRoute
-        ) {
-            composable<GameDayRoute> {
-                ThumbZoneScaffold(
-                    activeGame = activeGame,
-                    activeSection = BottomNavSection.GAME_DAY,
-                    onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
-                    onSelectSection = ::navigateToSection,
-                    onOpenTvOcr = { showTvOcrSheet = true },
-                    waveBadgeLabel = wavePillText,
-                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
-                    onThumbTouchActivity = notifyThumbTouch,
-                    hasWaveUpdateReady = hasUpdateReady,
-                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
-                    topReadOnlyHud = { GameDayTopReadOnlyHud(state = gameDayState) },
-                    bottomThumbDeck = {
-                        GameDayBottomThumbDeck(
-                            state = gameDayState,
-                            onSelectTab = gameDayVm::selectTab,
-                            onSaveProgramAndMatchup = gameDayVm::saveProgramAndMatchup,
-                            onAddPlaybookCounter = gameDayVm::addCustomPlaybookCounter,
-                            onToggleStarPlaybookCounter = gameDayVm::toggleStarPlaybookCounter,
-                            onBuildExportedPlaybookJson = gameDayVm::buildExportedPlaybookPackJson,
-                            onImportPlaybookPackJson = gameDayVm::importPlaybookPackFromJson,
-                            onDeletePlaybookCounter = gameDayVm::deletePlaybookCounter,
-                            onDeletePlayLog = gameDayVm::deletePlayLog,
-                            onStepDistance = gameDayVm::stepYardsToGain,
-                            onStepYardLine = gameDayVm::stepFieldPosition,
-                            onCycleDown = gameDayVm::cycleDown,
-                            onCycleQuarter = gameDayVm::cycleQuarter,
-                            onCycleHash = gameDayVm::cycleHash,
-                            onStepScore = gameDayVm::stepScore,
-                            onStepClock = gameDayVm::stepClockSeconds,
-                            onStepMyTimeouts = gameDayVm::stepMyTimeouts,
-                            onStepOppTimeouts = gameDayVm::stepOppTimeouts,
-                            onStepKickerKpw = gameDayVm::stepKickerKpw,
-                            onStepWindMph = gameDayVm::stepStadiumWindMph,
-                            onToggleWindAxis = gameDayVm::toggleWindAxis,
-                            onCycleOtPeriod = gameDayVm::cycleOvertimePeriod,
-                            onTogglePostseason = gameDayVm::togglePostseasonRules,
-                            onTogglePossession = gameDayVm::togglePossession,
-                            onSelectAccelRunoff = gameDayVm::selectAccelClockRunoff,
-                            onToggleSituationalFilter = gameDayVm::toggleSituationalLogFilter,
-                            onUndoLastStep = gameDayVm::undoLastSessionStep,
-                            onSelectShell = gameDayVm::selectShell,
-                            onSelectPlayCategory = gameDayVm::selectPlayCategory,
-                            onSelectOppPersonnel = gameDayVm::selectOppPersonnel,
-                            onSelectDefPressure = gameDayVm::selectDefPressure,
-                            onSelectOppThreat = gameDayVm::selectOppThreat,
-                            onToggleAutoAdvanceSpot = gameDayVm::toggleAutoAdvanceSpot,
-                            onToggleOnlyStarredPlays = gameDayVm::toggleOnlyStarredMoneyPlays,
-                            onStartNextDrive = gameDayVm::startNextDrive,
-                            onStepOppAvgStartYardLine = gameDayVm::stepOppAvgStartYardLine,
-                            onSaveOpponentDefensivePreset = gameDayVm::saveOpponentDefensiveGameplanPreset,
-                            onArchiveCompletedGameAndSyncVault = gameDayVm::archiveCompletedGameAndSyncVault,
-                            onQuickLogPlay = gameDayVm::quickLogPlay,
-                            onToggleChecklist = gameDayVm::toggleChecklistFlag
-                        )
-                    }
-                )
-            }
+        DynastyAppScaffold(
+            activeGame = activeGame,
+            activeTab = activeTab,
+            onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
+            onSelectTab = ::navigateToTab,
+            onOpenTvOcr = { showTvOcrSheet = true },
+            hasWaveUpdateReady = hasUpdateReady,
+            installedWaveLabel = versionPillLabel,
+            onOpenWaveUpdater = { showWaveUpdaterSheet = true },
+            onThumbTouchActivity = notifyThumbTouch
+        ) { innerPadding ->
+            NavHost(
+                navController = navController,
+                startDestination = DashboardHomeRoute
+            ) {
+                composable<DashboardHomeRoute> {
+                    DashboardHomeScreen(
+                        contentPadding = innerPadding,
+                        activeGame = activeGame,
+                        gameDayState = gameDayState,
+                        cfbState = cfbState,
+                        maddenState = maddenState,
+                        careerState = careerState,
+                        onSaveTeamProfile = gameDayVm::saveTeamProfileOnly,
+                        onQuickLogGameScore = gameDayVm::quickLogCompletedGame,
+                        onOpenLiveCoach = { showLiveCoachSheet = true },
+                        onNavigateToTab = ::navigateToTab
+                    )
+                }
 
-            composable<CfbDynastyHubRoute> {
-                ThumbZoneScaffold(
-                    activeGame = activeGame,
-                    activeSection = BottomNavSection.PROGRAM_OFFICE,
-                    onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
-                    onSelectSection = ::navigateToSection,
-                    onOpenTvOcr = { showTvOcrSheet = true },
-                    waveBadgeLabel = wavePillText,
-                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
-                    onThumbTouchActivity = notifyThumbTouch,
-                    hasWaveUpdateReady = hasUpdateReady,
-                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
-                    topReadOnlyHud = { CfbDynastyTopReadOnlyHud(state = cfbState) },
-                    bottomThumbDeck = {
-                        CfbDynastyBottomThumbDeck(
-                            state = cfbState,
-                            onSelectTab = cfbVm::selectTab,
-                            onSelectStageFilter = cfbVm::selectStageFilter,
-                            onSaveBudget = cfbVm::saveDynastyBudget,
-                            onStepBudgetBucket = cfbVm::stepBudgetBucket,
-                            onAddNilPlayer = cfbVm::addNilPlayer,
-                            onStepNilOffer = cfbVm::stepNilOffer,
-                            onDeleteNilPlayer = cfbVm::deleteNilPlayer,
-                            onAddRecruit = cfbVm::addRecruit,
-                            onStepRecruitStage = cfbVm::stepRecruitStage,
-                            onStepRecruitHours = cfbVm::stepRecruitHours,
-                            onToggleMaddenTag = cfbVm::toggleMaddenDraftTag,
-                            onDeleteRecruit = cfbVm::deleteRecruit
-                        )
-                    }
-                )
-            }
+                composable<TeamRosterRoute> {
+                    TeamRosterHubScreen(
+                        contentPadding = innerPadding,
+                        activeGame = activeGame,
+                        cfbState = cfbState,
+                        maddenState = maddenState,
+                        onSaveMaddenBaseCap = maddenVm::saveBaseCapSpace,
+                        onAddMaddenContract = maddenVm::addContract,
+                        onSelectMaddenCapMove = maddenVm::selectCapMove,
+                        onDeleteMaddenContract = maddenVm::deleteContract,
+                        onAddCfbNilPlayer = cfbVm::addNilPlayer,
+                        onStepCfbNilOffer = cfbVm::stepNilOffer,
+                        onDeleteCfbNilPlayer = cfbVm::deleteNilPlayer
+                    )
+                }
 
-            composable<MaddenFranchiseHubRoute> {
-                ThumbZoneScaffold(
-                    activeGame = activeGame,
-                    activeSection = BottomNavSection.PROGRAM_OFFICE,
-                    onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
-                    onSelectSection = ::navigateToSection,
-                    onOpenTvOcr = { showTvOcrSheet = true },
-                    waveBadgeLabel = wavePillText,
-                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
-                    onThumbTouchActivity = notifyThumbTouch,
-                    hasWaveUpdateReady = hasUpdateReady,
-                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
-                    topReadOnlyHud = { MaddenFranchiseTopReadOnlyHud(state = maddenState) },
-                    bottomThumbDeck = {
-                        MaddenFranchiseBottomThumbDeck(
-                            state = maddenState,
-                            onSelectTab = maddenVm::selectTab,
-                            onSaveBaseCap = maddenVm::saveBaseCapSpace,
-                            onAddContract = maddenVm::addContract,
-                            onSelectCapMove = maddenVm::selectCapMove,
-                            onDeleteContract = maddenVm::deleteContract,
-                            onAddDraftProspect = maddenVm::addDraftProspect,
-                            onDeleteDraftProspect = maddenVm::deleteDraftProspect,
-                            onImportCfbStorylines = maddenVm::importGraduatingCfbStorylines,
-                            onSaveWebhookConfig = maddenVm::saveWebhookEndpoint,
-                            onPullLiveWebhook = maddenVm::triggerLiveWebhookSync,
-                            onImportRawJson = maddenVm::importPastedRawJson
-                        )
-                    }
-                )
-            }
+                composable<ScoutingHubRoute> {
+                    ScoutingAndTradesScreen(
+                        contentPadding = innerPadding,
+                        activeGame = activeGame,
+                        cfbState = cfbState,
+                        maddenState = maddenState,
+                        onSelectStageFilter = cfbVm::selectStageFilter,
+                        onAddRecruit = cfbVm::addRecruit,
+                        onStepRecruitStage = cfbVm::stepRecruitStage,
+                        onStepRecruitHours = cfbVm::stepRecruitHours,
+                        onToggleMaddenTag = cfbVm::toggleMaddenDraftTag,
+                        onDeleteRecruit = cfbVm::deleteRecruit,
+                        onSaveDynastyBudget = cfbVm::saveDynastyBudget,
+                        onStepBudgetBucket = cfbVm::stepBudgetBucket,
+                        onAddDraftProspect = maddenVm::addDraftProspect,
+                        onDeleteDraftProspect = maddenVm::deleteDraftProspect,
+                        onImportCfbStorylines = maddenVm::importGraduatingCfbStorylines,
+                        onSaveWebhookConfig = maddenVm::saveWebhookEndpoint,
+                        onPullLiveWebhook = maddenVm::triggerLiveWebhookSync,
+                        onImportRawJson = maddenVm::importPastedRawJson
+                    )
+                }
 
-            composable<CareerVaultRoute> {
-                ThumbZoneScaffold(
-                    activeGame = activeGame,
-                    activeSection = BottomNavSection.STATS_AND_SHEETS,
-                    onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
-                    onSelectSection = ::navigateToSection,
-                    onOpenTvOcr = { showTvOcrSheet = true },
-                    waveBadgeLabel = wavePillText,
-                    ltpoBadgeLabel = ltpoTelemetry.modeBadge,
-                    onThumbTouchActivity = notifyThumbTouch,
-                    hasWaveUpdateReady = hasUpdateReady,
-                    onOpenWaveUpdater = { showWaveUpdaterSheet = true },
-                    topReadOnlyHud = { CareerVaultTopReadOnlyHud(state = careerState) },
-                    bottomThumbDeck = {
-                        CareerVaultBottomThumbDeck(
-                            state = careerState,
-                            onSelectTab = careerVm::selectTab,
-                            onSelectStatusFilter = careerVm::selectStatusFilter,
-                            onSelectStatFilter = careerVm::selectStatFilter,
-                            onSelectWorkbookTab = careerVm::selectWorkbookTab,
-                            onSelectCustomSheetName = careerVm::selectCustomSheetName,
-                            onSaveCampaign = careerVm::saveCampaign,
-                            onUpdateCampaignCoverPhoto = careerVm::updateCampaignCoverPhoto,
-                            onUpdatePlayerStatPhoto = careerVm::updatePlayerStatPhoto,
-                            onActivateCampaignOnSideline = careerVm::activateCampaignOnSideline,
-                            onDeleteCampaign = careerVm::deleteCampaign,
-                            onSaveSeasonRecord = careerVm::saveSeasonRecord,
-                            onDeleteSeasonRecord = careerVm::deleteSeasonRecord,
-                            onSavePlayerStatLine = careerVm::savePlayerStatLine,
-                            onQuickBumpStat = careerVm::quickBumpPlayerStat,
-                            onDeletePlayerStatLine = careerVm::deletePlayerStatLine,
-                            onSaveCustomSheetRow = careerVm::saveCustomSpreadsheetRow,
-                            onDeleteCustomSheetRow = careerVm::deleteCustomSpreadsheetRow,
-                            onExportActiveCsv = {
-                                val fileName = SidelineDatabaseBackupManager.defaultCsvFileName(
-                                    careerState.selectedWorkbookTab.slug
-                                )
-                                exportCsvLauncher.launch(
-                                    SidelineDatabaseBackupManager.buildCreateCsvDocumentIntent(fileName)
-                                )
-                            },
-                            onImportCustomCsv = { targetSheet ->
-                                pendingCsvImportSheetName = targetSheet
-                                importCsvLauncher.launch(
-                                    SidelineDatabaseBackupManager.buildOpenCsvDocumentIntent()
-                                )
-                            },
-                            onCopyTsvToClipboard = { includeHeaders ->
-                                val tsv = careerVm.buildCurrentTsvText(includeHeaders = includeHeaders)
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("Sideline IQ Sheet TSV", tsv))
-                                careerVm.postBanner(
-                                    "Copied ${careerState.activeGrid.rows.size} TSV rows to clipboard — paste into Google Sheets ${if (includeHeaders) "A1" else "A2"}!"
-                                )
-                            },
-                            onOpenGoogleSheet = { sheetUrl ->
-                                runCatching {
-                                    val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(sheetUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                    context.startActivity(openIntent)
-                                }.onFailure { err ->
-                                    careerVm.postBanner("Could not open Google Sheet URL: ${err.message}")
+                composable<GamesAndCoachRoute> {
+                    GamesAndCoachScreen(
+                        contentPadding = innerPadding,
+                        state = gameDayState,
+                        onQuickLogCompletedGame = gameDayVm::quickLogCompletedGame,
+                        onSaveProgramAndMatchup = gameDayVm::saveProgramAndMatchup,
+                        onArchiveCompletedGameAndSyncVault = gameDayVm::archiveCompletedGameAndSyncVault,
+                        onStepDistance = gameDayVm::stepYardsToGain,
+                        onStepYardLine = gameDayVm::stepFieldPosition,
+                        onCycleDown = gameDayVm::cycleDown,
+                        onCycleQuarter = gameDayVm::cycleQuarter,
+                        onCycleHash = gameDayVm::cycleHash,
+                        onStepScore = gameDayVm::stepScore,
+                        onStepClock = gameDayVm::stepClockSeconds,
+                        onStepMyTimeouts = gameDayVm::stepMyTimeouts,
+                        onStepOppTimeouts = gameDayVm::stepOppTimeouts,
+                        onStepKickerKpw = gameDayVm::stepKickerKpw,
+                        onStepWindMph = gameDayVm::stepStadiumWindMph,
+                        onTogglePossession = gameDayVm::togglePossession,
+                        onToggleAutoAdvanceSpot = gameDayVm::toggleAutoAdvanceSpot,
+                        onStartNextDrive = gameDayVm::startNextDrive,
+                        onUndoLastStep = gameDayVm::undoLastSessionStep,
+                        onSelectShell = gameDayVm::selectShell,
+                        onQuickLogPlay = gameDayVm::quickLogPlay,
+                        onDeletePlayLog = gameDayVm::deletePlayLog,
+                        onAddPlaybookCounter = gameDayVm::addCustomPlaybookCounter,
+                        onToggleStarPlaybookCounter = gameDayVm::toggleStarPlaybookCounter,
+                        onDeletePlaybookCounter = gameDayVm::deletePlaybookCounter,
+                        onBuildExportedPlaybookJson = gameDayVm::buildExportedPlaybookPackJson,
+                        onImportPlaybookPackJson = gameDayVm::importPlaybookPackFromJson
+                    )
+                }
+
+                composable<CareerVaultRoute> {
+                    CareerVaultFullScreen(
+                        contentPadding = innerPadding,
+                        state = careerState,
+                        onSelectTab = careerVm::selectTab,
+                        onSelectStatusFilter = careerVm::selectStatusFilter,
+                        onSelectStatFilter = careerVm::selectStatFilter,
+                        onSelectWorkbookTab = careerVm::selectWorkbookTab,
+                        onSelectCustomSheetName = careerVm::selectCustomSheetName,
+                        onSaveCampaign = careerVm::saveCampaign,
+                        onUpdateCampaignCoverPhoto = careerVm::updateCampaignCoverPhoto,
+                        onUpdatePlayerStatPhoto = careerVm::updatePlayerStatPhoto,
+                        onActivateCampaignOnSideline = careerVm::activateCampaignOnSideline,
+                        onDeleteCampaign = careerVm::deleteCampaign,
+                        onSaveSeasonRecord = careerVm::saveSeasonRecord,
+                        onDeleteSeasonRecord = careerVm::deleteSeasonRecord,
+                        onSavePlayerStatLine = careerVm::savePlayerStatLine,
+                        onQuickBumpStat = careerVm::quickBumpPlayerStat,
+                        onDeletePlayerStatLine = careerVm::deletePlayerStatLine,
+                        onSaveCustomSheetRow = careerVm::saveCustomSpreadsheetRow,
+                        onDeleteCustomSheetRow = careerVm::deleteCustomSpreadsheetRow,
+                        onExportActiveCsv = {
+                            val fileName = SidelineDatabaseBackupManager.defaultCsvFileName(
+                                careerState.selectedWorkbookTab.slug
+                            )
+                            exportCsvLauncher.launch(
+                                SidelineDatabaseBackupManager.buildCreateCsvDocumentIntent(fileName)
+                            )
+                        },
+                        onImportCustomCsv = { targetSheet ->
+                            pendingCsvImportSheetName = targetSheet
+                            importCsvLauncher.launch(
+                                SidelineDatabaseBackupManager.buildOpenCsvDocumentIntent()
+                            )
+                        },
+                        onCopyTsvToClipboard = { includeHeaders ->
+                            val tsv = careerVm.buildCurrentTsvText(includeHeaders = includeHeaders)
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(ClipData.newPlainText("Sideline IQ Sheet TSV", tsv))
+                            careerVm.postBanner(
+                                "Copied ${careerState.activeGrid.rows.size} TSV rows to clipboard — paste into Google Sheets ${if (includeHeaders) "A1" else "A2"}!"
+                            )
+                        },
+                        onOpenGoogleSheet = { sheetUrl ->
+                            runCatching {
+                                val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(sheetUrl)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 }
-                            },
-                            onSaveGoogleSheetUrl = careerVm::saveGoogleSheetUrl
-                        )
-                    }
-                )
+                                context.startActivity(openIntent)
+                            }.onFailure { err ->
+                                careerVm.postBanner("Could not open Google Sheet URL: ${err.message}")
+                            }
+                        },
+                        onSaveGoogleSheetUrl = careerVm::saveGoogleSheetUrl
+                    )
+                }
             }
+        }
+
+        if (showLiveCoachSheet) {
+            LiveCoachPullUpBottomSheet(
+                state = gameDayState,
+                onDismiss = { showLiveCoachSheet = false },
+                onStartFreshMatchup = { team, opp, qtr, mins ->
+                    gameDayVm.saveProgramAndMatchup(
+                        teamName = team,
+                        seasonYear = gameDayState.program?.seasonYear ?: 2027,
+                        weekNumber = gameDayState.program?.weekNumber ?: 1,
+                        conferenceOrDiv = gameDayState.program?.conferenceOrDivision.orEmpty(),
+                        offPlaybook = gameDayState.program?.offensivePlaybook.orEmpty(),
+                        defPlaybook = gameDayState.program?.defensivePlaybook.orEmpty(),
+                        opponentName = opp,
+                        myScore = 0,
+                        oppScore = 0,
+                        quarter = qtr,
+                        clockMinutes = mins,
+                        clockSeconds = 0,
+                        myTimeouts = 3,
+                        oppTimeouts = 3,
+                        wearAndTearNote = "",
+                        startFreshSession = true,
+                        teamLogoPath = gameDayState.program?.teamLogoPath
+                    )
+                },
+                onArchiveCompletedGameAndSyncVault = {
+                    gameDayVm.archiveCompletedGameAndSyncVault("")
+                },
+                onStepDistance = gameDayVm::stepYardsToGain,
+                onStepYardLine = gameDayVm::stepFieldPosition,
+                onCycleDown = gameDayVm::cycleDown,
+                onCycleQuarter = gameDayVm::cycleQuarter,
+                onCycleHash = gameDayVm::cycleHash,
+                onStepScore = gameDayVm::stepScore,
+                onStepClock = gameDayVm::stepClockSeconds,
+                onStepMyTimeouts = gameDayVm::stepMyTimeouts,
+                onStepOppTimeouts = gameDayVm::stepOppTimeouts,
+                onStepKickerKpw = gameDayVm::stepKickerKpw,
+                onStepWindMph = gameDayVm::stepStadiumWindMph,
+                onTogglePossession = gameDayVm::togglePossession,
+                onToggleAutoAdvanceSpot = gameDayVm::toggleAutoAdvanceSpot,
+                onStartNextDrive = gameDayVm::startNextDrive,
+                onUndoLastStep = gameDayVm::undoLastSessionStep,
+                onSelectShell = gameDayVm::selectShell,
+                onQuickLogPlay = gameDayVm::quickLogPlay,
+                onDeletePlayLog = gameDayVm::deletePlayLog
+            )
         }
 
         if (showTvOcrSheet) {

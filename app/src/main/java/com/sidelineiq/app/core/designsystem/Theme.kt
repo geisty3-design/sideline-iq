@@ -14,18 +14,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.sidelineiq.app.core.model.GameTitle
 
-// Pixel 10 Pro XL LTPO OLED True-Black + Dynasty Dashboard Dark-Slate Broadcast Palette
-val OledTrueBlack = Color(0xFF000000)
-val SidelineSurface = Color(0xFF070C16)
-val SidelineCard = Color(0xFF0E1626)
-val SidelineCardBorder = Color(0xFF1F2F4C)
+// Dynasty Dashboard Modern Dark-Slate Sports Palette
+val OledTrueBlack = Color(0xFF080C14)
+val SidelineSurface = Color(0xFF0B111E)
+val SidelineCard = Color(0xFF121B2E)
+val SidelineCardElevated = Color(0xFF18243C)
+val SidelineCardBorder = Color(0xFF243453)
 
 val CfbEmerald = Color(0xFF10B981)
 val CfbEmeraldContainer = Color(0xFF064E3B)
 val MaddenElectricBlue = Color(0xFF38BDF8)
 val MaddenBlueContainer = Color(0xFF0C4A6E)
 
-val TacticalAmber = Color(0xFFF59E0B)
+val TacticalAmber = Color(0xFFFBBF24)
 val AlertCrimson = Color(0xFFF43F5E)
 val HudMutedText = Color(0xFF94A3B8)
 
@@ -38,17 +39,36 @@ data class SidelineErgonomicsConfig(
 
 val LocalSidelineErgonomics = staticCompositionLocalOf { SidelineErgonomicsConfig() }
 
+// Clean, modern Sans-Serif Sports Broadcast Typography (no terminal monospace clutter)
 val SidelineTypography = Typography(
-    headlineMedium = TextStyle(
+    headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp
+        fontSize = 28.sp,
+        lineHeight = 34.sp
+    ),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 22.sp,
+        lineHeight = 28.sp
+    ),
+    titleLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Bold,
+        fontSize = 18.sp,
+        lineHeight = 24.sp
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
+        lineHeight = 22.sp
+    ),
+    bodyLarge = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
         lineHeight = 22.sp
     ),
     bodyMedium = TextStyle(
@@ -58,13 +78,19 @@ val SidelineTypography = Typography(
         lineHeight = 20.sp
     ),
     labelLarge = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Bold,
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp
     ),
+    labelMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp
+    ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.Monospace,
+        fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 15.sp
@@ -77,13 +103,12 @@ fun SidelineIqTheme(
     ergonomics: SidelineErgonomicsConfig = SidelineErgonomicsConfig(),
     content: @Composable () -> Unit
 ) {
-    // [W001.5] Soften pure-white glare in dark home-theater rooms while keeping True-Black #000000 OLED contrast
-    val primaryText = if (ergonomics.theaterDimmed) Color(0xFFD6E0EB) else Color(0xFFF8FAFC)
+    val primaryText = if (ergonomics.theaterDimmed) Color(0xFFE2E8F0) else Color(0xFFF8FAFC)
 
     val colorScheme = when (activeGame) {
         GameTitle.CFB_27 -> darkColorScheme(
             primary = CfbEmerald,
-            onPrimary = Color.Black,
+            onPrimary = Color(0xFF031B12),
             primaryContainer = CfbEmeraldContainer,
             onPrimaryContainer = Color(0xFFD1FAE5),
             secondary = TacticalAmber,
@@ -99,7 +124,7 @@ fun SidelineIqTheme(
         )
         GameTitle.MADDEN_27 -> darkColorScheme(
             primary = MaddenElectricBlue,
-            onPrimary = Color.Black,
+            onPrimary = Color(0xFF041827),
             primaryContainer = MaddenBlueContainer,
             onPrimaryContainer = Color(0xFFE0F2FE),
             secondary = TacticalAmber,
