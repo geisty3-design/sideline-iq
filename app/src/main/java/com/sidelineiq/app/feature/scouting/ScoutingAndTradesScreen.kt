@@ -194,7 +194,7 @@ fun ScoutingAndTradesScreen(
                         )
                         stages.forEach { (label, st) ->
                             FilterChip(
-                                selected = cfbState.selectedStageFilter == st,
+                                selected = cfbState.stageFilter == st,
                                 onClick = { onSelectStageFilter(st) },
                                 label = { Text(label) },
                                 colors = FilterChipDefaults.filterChipColors(
@@ -206,7 +206,10 @@ fun ScoutingAndTradesScreen(
                     }
                 }
 
-                if (cfbState.filteredRecruits.isEmpty()) {
+                val visibleRecruits = cfbState.recruits.filter {
+                    cfbState.stageFilter == null || it.stage == cfbState.stageFilter
+                }
+                if (visibleRecruits.isEmpty()) {
                     item {
                         DynastyEmptyStateCard(
                             title = "Build Your Recruiting Class",
@@ -216,7 +219,7 @@ fun ScoutingAndTradesScreen(
                         )
                     }
                 } else {
-                    items(cfbState.filteredRecruits, key = { it.id }) { r ->
+                    items(visibleRecruits, key = { it.id }) { r ->
                         CleanRecruitCard(
                             recruit = r,
                             onStepHours = { delta -> onStepRecruitHours(r, delta) },
@@ -319,7 +322,7 @@ fun ScoutingAndTradesScreen(
             // =========================================================================
             item {
                 DynastySegmentedPills(
-                    options = listOf("Draft (${maddenState.draftBoard.size})", "Trade Machine", "EA Sync"),
+                    options = listOf("Draft (${maddenState.draftProspects.size})", "Trade Machine", "EA Sync"),
                     selectedIndex = maddenSubTab,
                     onSelect = { maddenSubTab = it }
                 )
@@ -358,7 +361,7 @@ fun ScoutingAndTradesScreen(
                         }
                     }
 
-                    maddenState.syncBannerMessage?.let { msg ->
+                    maddenState.lastActionBanner?.let { msg ->
                         item {
                             SportsCard(contentPadding = 12.dp) {
                                 Text(msg, style = MaterialTheme.typography.bodySmall, color = palette.teamAccent)
@@ -366,7 +369,7 @@ fun ScoutingAndTradesScreen(
                         }
                     }
 
-                    if (maddenState.draftBoard.isEmpty()) {
+                    if (maddenState.draftProspects.isEmpty()) {
                         item {
                             DynastyEmptyStateCard(
                                 title = "Your NFL Draft Big Board",
@@ -376,7 +379,7 @@ fun ScoutingAndTradesScreen(
                             )
                         }
                     } else {
-                        items(maddenState.draftBoard, key = { it.id }) { p ->
+                        items(maddenState.draftProspects, key = { it.id }) { p ->
                             val collegePreset = TeamCatalog.resolveTeam(p.college, GameTitle.CFB_27)
                             SportsCard(contentPadding = 14.dp) {
                                 Row(
@@ -560,7 +563,7 @@ fun ScoutingAndTradesScreen(
 
                 2 -> {
                     item {
-                        var webhookUrl by rememberSaveable { mutableStateOf(maddenState.webhookConfig?.webhookEndpointUrl.orEmpty()) }
+                        var webhookUrl by rememberSaveable { mutableStateOf(maddenState.webhookCursor?.firebaseWebhookUrl.orEmpty()) }
                         var pastedJson by rememberSaveable { mutableStateOf("") }
                         SportsCard {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -680,7 +683,7 @@ fun ScoutingAndTradesScreen(
 
     if (showAddProspectSheet) {
         SimpleAddDraftProspectSheet(
-            nextRank = maddenState.draftBoard.size + 1,
+            nextRank = maddenState.draftProspects.size + 1,
             onDismiss = { showAddProspectSheet = false },
             onSave = { name, college, pos, round, forty, grade ->
                 onAddDraftProspect(
@@ -689,7 +692,7 @@ fun ScoutingAndTradesScreen(
                     pos,
                     "Playmaker",
                     round,
-                    maddenState.draftBoard.size + 1,
+                    maddenState.draftProspects.size + 1,
                     forty,
                     85,
                     grade,

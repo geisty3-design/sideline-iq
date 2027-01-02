@@ -279,7 +279,7 @@ fun DashboardHomeScreen(
                         if (maddenState.baseCapSpaceMillions > 0.0 || maddenState.contracts.isNotEmpty()) {
                             "\$${String.format(Locale.US, "%.1f", maddenState.effectiveCapSpaceMillions)}M Cap"
                         } else {
-                            "${maddenState.draftBoard.size} Draft Targets"
+                            "${maddenState.draftProspects.size} Draft Targets"
                         }
                     } else {
                         "${cfbState.recruits.size} Targets"
@@ -624,7 +624,7 @@ fun DashboardHomeScreen(
                         text = if (activeGame == GameTitle.CFB_27) {
                             "${cfbState.recruits.size} prospects tracked"
                         } else {
-                            "${maddenState.draftBoard.size} prospects • Trade calc"
+                            "${maddenState.draftProspects.size} prospects • Trade calc"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary
