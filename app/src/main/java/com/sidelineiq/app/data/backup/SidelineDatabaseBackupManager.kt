@@ -203,7 +203,7 @@ class SidelineDatabaseBackupManager(
         }
 
         /**
-         * Transparently restores either a Wave 015+ `.sidelinebackup` ZIP archive (extracting `media/*`
+         * Transparently restores either a Wave 015+ `.sidelinebackup` ZIP archive (extracting `media/` entries
          * into `targetMediaDir` and remapping entity file paths) OR a legacy `.json` backup file.
          */
         fun readBackupArchiveOrLegacyJson(
