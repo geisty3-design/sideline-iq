@@ -19,7 +19,7 @@ data class SportsTeamPreset(
 }
 
 /**
- * [W015.1] Complete 136-FBS College Football + 32-NFL Franchise Identity Catalog
+ * [W015.1] Complete 138-FBS (+ 4 Generic FCS) College Football + 32-NFL Franchise Identity Catalog
  * with authentic primary, secondary, and alternate team color palettes.
  */
 object TeamCatalog {
@@ -42,16 +42,16 @@ object TeamCatalog {
     )
 
     val CFB_CONFERENCES: List<String> = listOf(
-        "All", "SEC", "Big Ten", "ACC", "Big 12", "Pac-12", "Mountain West", "AAC", "Sun Belt", "MAC", "C-USA", "Independent"
+        "All", "SEC", "Big Ten", "ACC", "Big 12", "Pac-12", "Mountain West", "AAC", "Sun Belt", "MAC", "C-USA", "Independent", "FCS"
     )
 
     val NFL_CONFERENCES: List<String> = listOf(
         "All", "AFC East", "AFC North", "AFC South", "AFC West", "NFC East", "NFC North", "NFC South", "NFC West"
     )
 
-    // All 136 FBS Programs across 11 Conference buckets:
+    // All 138 FBS Programs + 4 Generic FCS Opponent Slots (142 total CFB 27 entries):
     // SEC (16) + Big Ten (18) + ACC (17) + Big 12 (16) + Pac-12 (8) + Mountain West (10) +
-    // AAC (14) + Sun Belt (14) + MAC (13) + C-USA (12) + Independent (2) = 140 FBS/Transition Programs (>= 136 FBS!)
+    // AAC (14) + Sun Belt (13) + MAC (13) + C-USA (11) + Independent (2) = 138 FBS + FCS (4) = 142
     val CFB_TEAMS: List<SportsTeamPreset> = listOf(
         // ==================== SEC (16) ====================
         SportsTeamPreset("Alabama", "Crimson Tide", "ALA", "SEC", GameTitle.CFB_27, 0xFF9E1B32L, 0xFF828A8FL, 0xFFFFFFFFL),
@@ -138,11 +138,12 @@ object TeamCatalog {
         SportsTeamPreset("Utah State", "Aggies", "USU", "Pac-12", GameTitle.CFB_27, 0xFF0F2439L, 0xFF8A8D8FL, 0xFFFFFFFFL),
         SportsTeamPreset("Washington State", "Cougars", "WSU", "Pac-12", GameTitle.CFB_27, 0xFF981E32L, 0xFF5E6A71L, 0xFFFFFFFFL),
 
-        // ==================== MOUNTAIN WEST (9) ====================
+        // ==================== MOUNTAIN WEST (10) ====================
         SportsTeamPreset("Air Force", "Falcons", "AF", "Mountain West", GameTitle.CFB_27, 0xFF003087L, 0xFF8A8D8FL, 0xFFFFFFFFL),
         SportsTeamPreset("Hawaii", "Rainbow Warriors", "HAW", "Mountain West", GameTitle.CFB_27, 0xFF024731L, 0xFF111111L, 0xFFC8C8C8L),
         SportsTeamPreset("Nevada", "Wolf Pack", "NEV", "Mountain West", GameTitle.CFB_27, 0xFF003366L, 0xFF807F84L, 0xFFFFFFFFL),
         SportsTeamPreset("New Mexico", "Lobos", "UNM", "Mountain West", GameTitle.CFB_27, 0xFFBA0C2FL, 0xFF63666AL, 0xFFFFFFFFL),
+        SportsTeamPreset("North Dakota State", "Bison", "NDSU", "Mountain West", GameTitle.CFB_27, 0xFF0A5640L, 0xFFFFC72CL, 0xFFFFFFFFL),
         SportsTeamPreset("Northern Illinois", "Huskies", "NIU", "Mountain West", GameTitle.CFB_27, 0xFFBA0C2FL, 0xFF111111L, 0xFF8A8D8FL),
         SportsTeamPreset("San Jose State", "Spartans", "SJSU", "Mountain West", GameTitle.CFB_27, 0xFF0055A2L, 0xFFE5A823L, 0xFFFFFFFFL),
         SportsTeamPreset("UNLV", "Rebels", "UNLV", "Mountain West", GameTitle.CFB_27, 0xFFCF0A2CL, 0xFF666666L, 0xFF111111L),
@@ -210,7 +211,13 @@ object TeamCatalog {
 
         // ==================== INDEPENDENTS (2) ====================
         SportsTeamPreset("Notre Dame", "Fighting Irish", "ND", "Independent", GameTitle.CFB_27, 0xFF0C2340L, 0xFFC99700L, 0xFF00843DL),
-        SportsTeamPreset("UConn", "Huskies", "CONN", "Independent", GameTitle.CFB_27, 0xFF000E2FL, 0xFFE4002BL, 0xFFFFFFFFL)
+        SportsTeamPreset("UConn", "Huskies", "CONN", "Independent", GameTitle.CFB_27, 0xFF000E2FL, 0xFFE4002BL, 0xFFFFFFFFL),
+
+        // ==================== GENERIC FCS OPPONENT SLOTS (4) ====================
+        SportsTeamPreset("FCS East", "Judicials", "FCSE", "FCS", GameTitle.CFB_27, 0xFF1E3A8AL, 0xFFD97706L, 0xFFFFFFFFL),
+        SportsTeamPreset("FCS West", "Titans", "FCSW", "FCS", GameTitle.CFB_27, 0xFF7C2D12L, 0xFFF59E0BL, 0xFFFFFFFFL),
+        SportsTeamPreset("FCS Midwest", "Pioneers", "FCSM", "FCS", GameTitle.CFB_27, 0xFF14532DL, 0xFFEAB308L, 0xFFFFFFFFL),
+        SportsTeamPreset("FCS Southeast", "Pirates", "FCSS", "FCS", GameTitle.CFB_27, 0xFF312E81L, 0xFF94A3B8L, 0xFFFFFFFFL)
     )
 
     // All 32 NFL Franchises

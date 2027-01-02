@@ -1110,15 +1110,27 @@ class SidelineIqEnginesTest {
 
     @Test
     fun wave015_fullFbsNflCatalogTeamBuilderWebpHighlightListAndPhotoBackupArchive() {
-        // [W015.1] Complete 136+ FBS college football programs + all 32 NFL franchises
+        // [W015.1] Complete 138 FBS (+ 4 Generic FCS) college football programs + all 32 NFL franchises
         val cfbTeams = com.sidelineiq.app.core.model.TeamCatalog.CFB_TEAMS
         val nflTeams = com.sidelineiq.app.core.model.TeamCatalog.NFL_TEAMS
-        assertTrue("Expected >= 136 FBS programs, got ${cfbTeams.size}", cfbTeams.size >= 136)
+        val fbsTeams = cfbTeams.filter { it.conferenceOrDivision != "FCS" }
+        val fcsTeams = cfbTeams.filter { it.conferenceOrDivision == "FCS" }
+        assertEquals(138, fbsTeams.size)
+        assertEquals(4, fcsTeams.size)
+        assertEquals(142, cfbTeams.size)
         assertEquals(cfbTeams.size, cfbTeams.map { it.name.lowercase() }.distinct().size)
         assertEquals(32, nflTeams.size)
         assertEquals(32, nflTeams.map { it.abbr }.distinct().size)
 
-        // Verify fuzzy ranking/venue prefix resolution & Group-of-5 school coverage
+        // Verify fuzzy ranking/venue prefix resolution, Delaware Blue Hens, NDSU, and FCS slots
+        val resolvedDelaware = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam("Delaware", GameTitle.CFB_27)
+        assertEquals("DEL", resolvedDelaware.abbr)
+        assertEquals("C-USA", resolvedDelaware.conferenceOrDivision)
+        val resolvedNdsu = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam("North Dakota State", GameTitle.CFB_27)
+        assertEquals("NDSU", resolvedNdsu.abbr)
+        val resolvedFcsEast = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam("vs FCS East", GameTitle.CFB_27)
+        assertEquals("FCS East", resolvedFcsEast.name)
+        assertEquals("FCS", resolvedFcsEast.conferenceOrDivision)
         val resolvedRank = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam("#4 Ohio State", GameTitle.CFB_27)
         assertEquals("Ohio State", resolvedRank.name)
         assertEquals("OSU", resolvedRank.abbr)

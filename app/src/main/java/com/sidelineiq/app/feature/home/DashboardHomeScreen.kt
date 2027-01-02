@@ -833,7 +833,7 @@ private fun WelcomeTeamOnboardingCard(
     val palette = LocalSportsPalette.current
     val featuredTeams = remember(activeGame) {
         if (activeGame == GameTitle.CFB_27) {
-            listOf("Ohio State", "Georgia", "Oregon", "Texas", "Alabama", "Notre Dame")
+            listOf("Delaware", "Ohio State", "Georgia", "Oregon", "Texas", "Notre Dame")
         } else {
             listOf("Philadelphia", "Kansas City", "Detroit", "Baltimore", "Buffalo", "San Francisco")
         }.map { TeamCatalog.resolveTeam(it, activeGame) }
@@ -855,7 +855,7 @@ private fun WelcomeTeamOnboardingCard(
                     color = palette.textPrimary
                 )
                 Text(
-                    text = "Choose from all 136+ FBS college programs and all 32 NFL franchises — or create a custom TeamBuilder school — to theme the app in your real team colors.",
+                    text = "Choose from all 138 FBS (+4 FCS) college programs and all 32 NFL franchises — or create a custom TeamBuilder school — to theme the app in your real team colors.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = palette.textSecondary
                 )
