@@ -48,7 +48,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sidelineiq.app.core.designsystem.AlertCrimson
@@ -1520,8 +1519,10 @@ private fun PlaybookNoteCleanCard(
                         fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
+                    val slotLabel = AudibleSlot.entries.firstOrNull { it.name == note.audibleSlotTag }?.shortPill
+                        ?: note.audibleSlotTag
                     Text(
-                        text = "Beats ${note.targetShell.shortLabel} • ${note.preferredZone.label} • Audible: ${note.audibleSlot.shortPill}",
+                        text = "Beats ${note.targetShell.shortLabel} • ${note.preferredFieldZone.label} • Audible: $slotLabel",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1597,15 +1598,15 @@ private fun InlineStartLiveGameCard(
                     value = quarterText,
                     onValueChange = { quarterText = it },
                     label = "Quarter (1-4)",
-                    keyboardType = KeyboardType.Number,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    isNumeric = true
                 )
                 SidelineTextField(
                     value = minsText,
                     onValueChange = { minsText = it },
                     label = "Quarter Length (Min)",
-                    keyboardType = KeyboardType.Number,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    isNumeric = true
                 )
             }
             Button(
@@ -1672,15 +1673,15 @@ private fun QuickLogCompletedGameSheet(
                     value = myScore,
                     onValueChange = { myScore = it },
                     label = "My Score",
-                    keyboardType = KeyboardType.Number,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    isNumeric = true
                 )
                 SidelineTextField(
                     value = oppScore,
                     onValueChange = { oppScore = it },
                     label = "Opponent Score",
-                    keyboardType = KeyboardType.Number,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    isNumeric = true
                 )
             }
             SidelineTextField(
