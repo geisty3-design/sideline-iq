@@ -1,15 +1,21 @@
 package com.sidelineiq.app.data.repository
 
+import com.sidelineiq.app.core.model.AudibleSlot
 import com.sidelineiq.app.core.model.CoverageShell
+import com.sidelineiq.app.core.model.DefensivePressurePackage
 import com.sidelineiq.app.core.model.FieldZone
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.model.OpponentPersonnelGroup
+import com.sidelineiq.app.core.model.OpponentThreatTell
 import com.sidelineiq.app.core.model.PlayCategory
 import com.sidelineiq.app.core.model.PlayOutcomeTag
 import com.sidelineiq.app.data.local.dao.GameDayDao
 import com.sidelineiq.app.data.local.entity.CoachProgramEntity
 import com.sidelineiq.app.data.local.entity.GameSessionEntity
+import com.sidelineiq.app.data.local.entity.OpponentDefensivePresetEntity
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
+import com.sidelineiq.app.domain.gameday.DriveAndCoordinatorEngines
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -20,6 +26,9 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
 
     fun observeActiveProgram(gameTitle: GameTitle): Flow<CoachProgramEntity?> =
         gameDayDao.observeActiveProgram(gameTitle)
+
+    suspend fun getActiveProgramOnce(gameTitle: GameTitle): CoachProgramEntity? =
+        gameDayDao.getActiveProgramOnce(gameTitle)
 
     suspend fun ensureOrSaveProgram(
         gameTitle: GameTitle,
@@ -53,6 +62,50 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
             if (program == null) flowOf(null) else gameDayDao.observeLatestSession(program.id)
         }
 
+    // [W011.6] Observe archived completed game sessions for the Dynasty Dashboard Schedule & Weekly Recaps strip
+    fun observeArchivedScheduleForGame(gameTitle: GameTitle): Flow<List<GameSessionEntity>> =
+        gameDayDao.observeActiveProgram(gameTitle).flatMapLatest { program ->
+            if (program == null) flowOf(emptyList()) else gameDayDao.observeArchivedCompletedSessions(program.id)
+        }
+
+    // [W012.7] Observe per-opponent defensive gameplan presets for recurring division / rivalry opponents
+    fun observeOpponentPresetsForGame(gameTitle: GameTitle): Flow<List<OpponentDefensivePresetEntity>> =
+        gameDayDao.observeActiveProgram(gameTitle).flatMapLatest { program ->
+            if (program == null) flowOf(emptyList()) else gameDayDao.observeOpponentDefensivePresets(program.id)
+        }
+
+    suspend fun findOpponentDefensivePreset(programId: Long, opponentName: String): OpponentDefensivePresetEntity? {
+        val normKey = DriveAndCoordinatorEngines.normalizeOpponentKey(opponentName)
+        if (normKey.isBlank()) return null
+        return gameDayDao.getOpponentDefensivePresetOnce(programId, normKey)
+    }
+
+    suspend fun upsertOpponentDefensivePreset(
+        programId: Long,
+        opponentName: String,
+        preferredBaseShell: CoverageShell,
+        preferredPressure: DefensivePressurePackage,
+        primaryThreat: OpponentThreatTell,
+        coachingAdjustmentsNote: String
+    ) {
+        val normKey = DriveAndCoordinatorEngines.normalizeOpponentKey(opponentName)
+        if (normKey.isBlank() || programId <= 0L) return
+        val existing = gameDayDao.getOpponentDefensivePresetOnce(programId, normKey)
+        gameDayDao.upsertOpponentDefensivePreset(
+            OpponentDefensivePresetEntity(
+                id = existing?.id ?: 0L,
+                programId = programId,
+                normalizedOpponentKey = normKey,
+                opponentDisplayName = opponentName.trim(),
+                preferredBaseShell = preferredBaseShell,
+                preferredPressureTag = preferredPressure.name,
+                primaryThreatTag = primaryThreat.name,
+                coachingAdjustmentsNote = coachingAdjustmentsNote,
+                updatedAtEpochMs = System.currentTimeMillis()
+            )
+        )
+    }
+
     fun observePlayLogsForSession(sessionId: Long): Flow<List<PlayCallLogEntity>> =
         gameDayDao.observePlayLogs(sessionId)
 
@@ -81,7 +134,12 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
         playCategory: PlayCategory,
         opponentShell: CoverageShell,
         yardsGained: Int,
-        outcomeTag: PlayOutcomeTag
+        outcomeTag: PlayOutcomeTag,
+        driveNumber: Int = session.activeDriveNumber,
+        isDefensiveCallLog: Boolean = false,
+        oppPersonnel: OpponentPersonnelGroup = OpponentPersonnelGroup.PERS_11,
+        defPressure: DefensivePressurePackage = DefensivePressurePackage.FOUR_MAN_RUSH,
+        oppThreat: OpponentThreatTell = OpponentThreatTell.NONE
     ) {
         val zone = FieldZone.fromYardLine(session.yardLineFromOwnGoal)
         gameDayDao.insertPlayLog(
@@ -92,11 +150,18 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
                 yardLineFromOwnGoal = session.yardLineFromOwnGoal,
                 hashMark = session.currentHash,
                 fieldZone = zone,
-                playConcept = playConcept.trim().ifBlank { "${playCategory.label} Call" },
+                playConcept = playConcept.trim().ifBlank {
+                    if (isDefensiveCallLog) "${opponentShell.shortLabel} (${defPressure.label})" else "${playCategory.label} Call"
+                },
                 playCategory = playCategory,
                 opponentShell = opponentShell,
                 yardsGained = yardsGained,
-                outcomeTag = outcomeTag
+                outcomeTag = outcomeTag,
+                driveNumber = driveNumber.coerceAtLeast(1),
+                isDefensiveCallLog = isDefensiveCallLog,
+                oppPersonnelTag = oppPersonnel.name,
+                defPressureTypeTag = defPressure.name,
+                oppThreatTag = oppThreat.name
             )
         )
     }
@@ -112,7 +177,10 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
         formationName: String,
         playName: String,
         primaryReadAndHotRoute: String,
-        winRatePct: Int
+        winRatePct: Int,
+        audibleSlot: AudibleSlot = AudibleSlot.SQUARE_X,
+        hotRouteShorthand: String = "",
+        isStarredBreadAndButter: Boolean = false
     ) {
         val existingProg = gameDayDao.getActiveProgramOnce(gameTitle)
         val progId = existingProg?.id ?: ensureOrSaveProgram(
@@ -132,9 +200,36 @@ class GameDayRepository(private val gameDayDao: GameDayDao) {
                 formationName = formationName.trim().ifBlank { "Custom Formation" },
                 playName = playName.trim().ifBlank { "Counter Concept" },
                 primaryReadAndHotRoute = primaryReadAndHotRoute.trim(),
-                historicalWinRatePct = winRatePct.coerceIn(1, 100)
+                historicalWinRatePct = winRatePct.coerceIn(1, 100),
+                audibleSlotTag = audibleSlot.name,
+                hotRouteShorthand = hotRouteShorthand.trim(),
+                isStarredBreadAndButter = isStarredBreadAndButter
             )
         )
+    }
+
+    suspend fun toggleStarredPlaybookCounter(note: PlaybookCounterNoteEntity) {
+        gameDayDao.upsertPlaybookCounter(
+            note.copy(isStarredBreadAndButter = !note.isStarredBreadAndButter)
+        )
+    }
+
+    suspend fun importPlaybookCounterPack(gameTitle: GameTitle, rawJson: String): Int {
+        val existingProg = gameDayDao.getActiveProgramOnce(gameTitle)
+        val progId = existingProg?.id ?: ensureOrSaveProgram(
+            gameTitle = gameTitle,
+            teamName = "My Program",
+            seasonYear = 2027,
+            weekNumber = 1,
+            conferenceOrDivision = "",
+            offensivePlaybook = "Custom",
+            defensivePlaybook = "Custom"
+        )
+        val imported = DriveAndCoordinatorEngines.importPlaybookCounterPackJson(rawJson, progId)
+        if (imported.isNotEmpty()) {
+            gameDayDao.upsertAllPlaybookCounters(imported)
+        }
+        return imported.size
     }
 
     suspend fun deletePlaybookCounter(note: PlaybookCounterNoteEntity) {

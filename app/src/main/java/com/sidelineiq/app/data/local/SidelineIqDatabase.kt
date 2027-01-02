@@ -23,6 +23,7 @@ import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.NilValuationEntity
 import com.sidelineiq.app.data.local.entity.OcrCaptureAuditEntity
+import com.sidelineiq.app.data.local.entity.OpponentDefensivePresetEntity
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
 import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
@@ -30,11 +31,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
 
 /**
  * Clean-slate Room WAL database — ZERO premade teams, recruits, contracts, stats, or fake scores.
- * Upgraded to v3 with lossless MIGRATION_2_3 adding:
- * - gaming_campaigns (Overall Gaming & Dynasty Master List)
- * - dynasty_season_records (Year-by-Year Season W-L & Trophy Ledger)
- * - player_stat_lines (Passing, Rushing, Receiving, Defense & Kicking Stat Tracker)
- * - custom_spreadsheet_rows (Freeform In-App Spreadsheet Studio + CSV Import/Export)
+ * Upgraded to v6 with lossless MIGRATION_1_2 .. MIGRATION_5_6.
  */
 @Database(
     entities = [
@@ -42,6 +39,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
         GameSessionEntity::class,
         PlayCallLogEntity::class,
         PlaybookCounterNoteEntity::class,
+        OpponentDefensivePresetEntity::class,
         DynastyBudgetEntity::class,
         NilValuationEntity::class,
         CfbRecruitEntity::class,
@@ -54,7 +52,7 @@ import com.sidelineiq.app.data.local.entity.WebhookSyncCursorEntity
         PlayerStatLineEntity::class,
         CustomSpreadsheetRowEntity::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(SidelineConverters::class)
@@ -204,6 +202,46 @@ abstract class SidelineIqDatabase : RoomDatabase() {
             }
         }
 
+        // Waves 011–014 Lossless v5 -> v6 migration adding Drive Tracker, Schedule Recaps, Def Call-Sheet, Audible Bag & Opponent Presets
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `game_sessions` ADD COLUMN `activeDriveNumber` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `game_sessions` ADD COLUMN `oppAvgStartYardLine` INTEGER NOT NULL DEFAULT 25")
+                db.execSQL("ALTER TABLE `game_sessions` ADD COLUMN `isArchivedCompletedGame` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `game_sessions` ADD COLUMN `completedRecapHeadline` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `game_sessions` ADD COLUMN `sessionWeekNumber` INTEGER NOT NULL DEFAULT 1")
+
+                db.execSQL("ALTER TABLE `play_call_logs` ADD COLUMN `driveNumber` INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE `play_call_logs` ADD COLUMN `isDefensiveCallLog` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `play_call_logs` ADD COLUMN `oppPersonnelTag` TEXT NOT NULL DEFAULT 'PERS_11'")
+                db.execSQL("ALTER TABLE `play_call_logs` ADD COLUMN `defPressureTypeTag` TEXT NOT NULL DEFAULT 'FOUR_MAN_RUSH'")
+                db.execSQL("ALTER TABLE `play_call_logs` ADD COLUMN `oppThreatTag` TEXT NOT NULL DEFAULT 'NONE'")
+
+                db.execSQL("ALTER TABLE `playbook_counter_notes` ADD COLUMN `audibleSlotTag` TEXT NOT NULL DEFAULT 'SQUARE_X'")
+                db.execSQL("ALTER TABLE `playbook_counter_notes` ADD COLUMN `hotRouteShorthand` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `playbook_counter_notes` ADD COLUMN `isStarredBreadAndButter` INTEGER NOT NULL DEFAULT 0")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `opponent_defensive_presets` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `programId` INTEGER NOT NULL,
+                        `normalizedOpponentKey` TEXT NOT NULL,
+                        `opponentDisplayName` TEXT NOT NULL,
+                        `preferredBaseShell` TEXT NOT NULL,
+                        `preferredPressureTag` TEXT NOT NULL,
+                        `primaryThreatTag` TEXT NOT NULL,
+                        `coachingAdjustmentsNote` TEXT NOT NULL,
+                        `updatedAtEpochMs` INTEGER NOT NULL,
+                        FOREIGN KEY(`programId`) REFERENCES `coach_programs`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_opponent_defensive_presets_programId` ON `opponent_defensive_presets` (`programId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_opponent_defensive_presets_programId_normalizedOpponentKey` ON `opponent_defensive_presets` (`programId`, `normalizedOpponentKey`)")
+            }
+        }
+
         fun build(context: Context): SidelineIqDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -211,7 +249,7 @@ abstract class SidelineIqDatabase : RoomDatabase() {
                 "sideline_iq_v1.db"
             )
                 .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build()
     }

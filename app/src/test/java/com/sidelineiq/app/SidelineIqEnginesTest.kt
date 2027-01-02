@@ -860,4 +860,251 @@ class SidelineIqEnginesTest {
         assertTrue("Expected < 16 MB transient heap, got ${bench.peakTransientBytes} bytes", bench.withinMemoryBudget)
         assertTrue(bench.certifiedForPixel10ProXl)
     }
+
+    @Test
+    fun waves011To014_driveMomentumDefensiveCallSheetSpecialTeamsAndAudibleBags() {
+        val eng = com.sidelineiq.app.domain.gameday.DriveAndCoordinatorEngines
+
+        // ==================== WAVE 011: DRIVE TRACKER, MOMENTUM & AUTO-ADVANCE ====================
+        val baseSession = com.sidelineiq.app.data.local.entity.GameSessionEntity(
+            id = 10L,
+            programId = 1L,
+            opponentName = "Michigan",
+            myScore = 24,
+            oppScore = 17,
+            quarter = 4,
+            clockSecondsRemaining = 0,
+            myTimeouts = 2,
+            oppTimeouts = 1,
+            currentDown = 1,
+            yardsToGain = 10,
+            yardLineFromOwnGoal = 30,
+            oppAvgStartYardLine = 22
+        )
+
+        val logs = listOf(
+            com.sidelineiq.app.data.local.entity.PlayCallLogEntity(
+                sessionId = 10L,
+                down = 1,
+                distance = 10,
+                yardLineFromOwnGoal = 30,
+                hashMark = HashMark.LEFT,
+                fieldZone = com.sidelineiq.app.core.model.FieldZone.OPEN_FIELD,
+                playConcept = "Inside Zone",
+                playCategory = com.sidelineiq.app.core.model.PlayCategory.RUN,
+                opponentShell = com.sidelineiq.app.core.model.CoverageShell.COVER_3_SKY,
+                yardsGained = 2,
+                outcomeTag = com.sidelineiq.app.core.model.PlayOutcomeTag.NEUTRAL,
+                timestampEpochMs = 1_000L,
+                driveNumber = 1
+            ),
+            com.sidelineiq.app.data.local.entity.PlayCallLogEntity(
+                sessionId = 10L,
+                down = 1,
+                distance = 10,
+                yardLineFromOwnGoal = 45,
+                hashMark = HashMark.MIDDLE,
+                fieldZone = com.sidelineiq.app.core.model.FieldZone.OPEN_FIELD,
+                playConcept = "Inside Zone",
+                playCategory = com.sidelineiq.app.core.model.PlayCategory.RUN,
+                opponentShell = com.sidelineiq.app.core.model.CoverageShell.COVER_0_BLITZ,
+                yardsGained = 0,
+                outcomeTag = com.sidelineiq.app.core.model.PlayOutcomeTag.BURNED_PRESSURE,
+                timestampEpochMs = 2_000L,
+                driveNumber = 1
+            ),
+            com.sidelineiq.app.data.local.entity.PlayCallLogEntity(
+                sessionId = 10L,
+                down = 1,
+                distance = 10,
+                yardLineFromOwnGoal = 60,
+                hashMark = HashMark.RIGHT,
+                fieldZone = com.sidelineiq.app.core.model.FieldZone.FOUR_DOWN_TERRITORY,
+                playConcept = "Duo",
+                playCategory = com.sidelineiq.app.core.model.PlayCategory.RUN,
+                opponentShell = com.sidelineiq.app.core.model.CoverageShell.COVER_4_QUARTERS,
+                yardsGained = 14,
+                outcomeTag = com.sidelineiq.app.core.model.PlayOutcomeTag.WORKED,
+                timestampEpochMs = 3_000L,
+                driveNumber = 1
+            ),
+            com.sidelineiq.app.data.local.entity.PlayCallLogEntity(
+                sessionId = 10L,
+                down = 2,
+                distance = 6,
+                yardLineFromOwnGoal = 82,
+                hashMark = HashMark.RIGHT,
+                fieldZone = com.sidelineiq.app.core.model.FieldZone.HIGH_RED_ZONE,
+                playConcept = "Flood Divide",
+                playCategory = com.sidelineiq.app.core.model.PlayCategory.DROPBACK_PASS,
+                opponentShell = com.sidelineiq.app.core.model.CoverageShell.COVER_3_SKY,
+                yardsGained = 18,
+                outcomeTag = com.sidelineiq.app.core.model.PlayOutcomeTag.WORKED,
+                timestampEpochMs = 4_000L,
+                driveNumber = 2
+            ),
+            // [W012] Two Defensive Call-Sheet snaps
+            com.sidelineiq.app.data.local.entity.PlayCallLogEntity(
+                sessionId = 10L,
+                down = 3,
+                distance = 7,
+                yardLineFromOwnGoal = 55,
+                hashMark = HashMark.RIGHT,
+                fieldZone = com.sidelineiq.app.core.model.FieldZone.OPEN_FIELD,
+                playConcept = "Cover 4 Palms Sim",
+                playCategory = com.sidelineiq.app.core.model.PlayCategory.DROPBACK_PASS,
+                opponentShell = com.sidelineiq.app.core.model.CoverageShell.MATCH_PALMS,
+                yardsGained = -4,
+                outcomeTag = com.sidelineiq.app.core.model.PlayOutcomeTag.WORKED,
+                timestampEpochMs = 5_000L,
+                isDefensiveCallLog = true,
+                oppPersonnelTag = com.sidelineiq.app.core.model.OpponentPersonnelGroup.EMPTY.name,
+                defPressureTypeTag = com.sidelineiq.app.core.model.DefensivePressurePackage.SIM_CREEPER.name,
+                oppThreatTag = com.sidelineiq.app.core.model.OpponentThreatTell.QB_SCRAMBLE.name
+            )
+        )
+
+        val dm = eng.analyzeDrivesAndMomentum(baseSession, logs)
+        assertEquals(2, dm.drives.size)
+        assertEquals(12.0, dm.pointsPerDrive, 0.01)
+        assertEquals(2, dm.explosivePlayCount)
+        assertEquals(50, dm.explosivePlayRatePct)
+        assertEquals(1, dm.stuffCount)
+        assertEquals(25, dm.stuffRatePct)
+        assertTrue(dm.firstDownRunPredictabilityAlert != null)
+        assertEquals(100, dm.highRedZoneTdPct)
+        assertEquals(3, dm.postGameThreeBullets.size)
+
+        // [W011.5] Auto-advance ball spot and down/distance
+        val snap1 = eng.advanceBallSpotAndDownDistance(baseSession, yardsGained = 6)
+        assertFalse(snap1.resultedInFirstDown)
+        assertEquals(2, snap1.updatedSession.currentDown)
+        assertEquals(4, snap1.updatedSession.yardsToGain)
+        assertEquals(36, snap1.updatedSession.yardLineFromOwnGoal)
+
+        val snap2 = eng.advanceBallSpotAndDownDistance(snap1.updatedSession, yardsGained = 7)
+        assertTrue(snap2.resultedInFirstDown)
+        assertEquals(1, snap2.updatedSession.currentDown)
+        assertEquals(10, snap2.updatedSession.yardsToGain)
+        assertEquals(43, snap2.updatedSession.yardLineFromOwnGoal)
+
+        // ==================== WAVE 012: DEFENSIVE CALL-SHEET ====================
+        val defSheet = eng.analyzeDefensiveCallSheet(
+            gameTitle = GameTitle.CFB_27,
+            allLogs = logs,
+            selectedShell = com.sidelineiq.app.core.model.CoverageShell.COVER_3_SKY,
+            scoreDiff = 7,
+            quarter = 4
+        )
+        assertEquals(1, defSheet.totalDefensiveSnaps)
+        assertEquals("Empty", defSheet.dominantPersonnelLabel)
+        assertEquals(com.sidelineiq.app.core.model.OpponentThreatTell.QB_SCRAMBLE, defSheet.flaggedThreatTell)
+        assertTrue(defSheet.recommendedShellAndContain.contains("QB Spy"))
+        assertEquals(100, defSheet.pressureWinRatesByPackage[com.sidelineiq.app.core.model.DefensivePressurePackage.SIM_CREEPER])
+        assertTrue(defSheet.maddenCoachingAdjustments.contains("Zone Drops"))
+
+        // ==================== WAVE 013: SPECIAL TEAMS & HIDDEN YARDS ====================
+        val stHidden = eng.evaluateSpecialTeamsAndHiddenYards(
+            gameTitle = GameTitle.CFB_27,
+            session = baseSession,
+            drives = dm.drives,
+            kickerKpw = 90,
+            windMph = 0,
+            weHavePossession = true
+        )
+        // Drive #1 start 30, Drive #2 start 82 -> mean 56 vs Opp 22 = +34 net hidden yards
+        assertEquals(34, stHidden.hiddenYardageNetDiff)
+
+        val lateDefSession = baseSession.copy(
+            quarter = 4,
+            clockSecondsRemaining = 6,
+            currentDown = 4,
+            yardsToGain = 2,
+            yardLineFromOwnGoal = 48
+        )
+        val stDefAlerts = eng.evaluateSpecialTeamsAndHiddenYards(
+            gameTitle = GameTitle.CFB_27,
+            session = lateDefSession,
+            drives = dm.drives,
+            kickerKpw = 90,
+            windMph = 0,
+            weHavePossession = false
+        )
+        assertTrue(stDefAlerts.puntReturnSafeManAlert?.contains("PUNT SAFE MAN") == true)
+        assertTrue(stDefAlerts.hailMaryPreventAlert?.contains("PREVENT") == true)
+
+        val wideHashSession = baseSession.copy(
+            quarter = 2,
+            clockSecondsRemaining = 14,
+            currentDown = 3,
+            yardsToGain = 14,
+            yardLineFromOwnGoal = 71, // 46-yd FG
+            currentHash = HashMark.RIGHT
+        )
+        val stCenterCue = eng.evaluateSpecialTeamsAndHiddenYards(
+            gameTitle = GameTitle.CFB_27,
+            session = wideHashSession,
+            drives = dm.drives,
+            kickerKpw = 90,
+            windMph = 0,
+            weHavePossession = true
+        )
+        assertTrue(stCenterCue.wideHashCenteringRunCue?.contains("LEFT SWEEP") == true)
+
+        // ==================== WAVE 014: 4-PLAY AUDIBLE BAG, BAYESIAN RANKING & JSON PACK ====================
+        val customNotes = listOf(
+            com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity(
+                id = 11L,
+                programId = 1L,
+                targetShell = com.sidelineiq.app.core.model.CoverageShell.COVER_3_SKY,
+                preferredFieldZone = com.sidelineiq.app.core.model.FieldZone.HIGH_RED_ZONE,
+                formationName = "Gun Trips TE",
+                playName = "Flood Divide",
+                primaryReadAndHotRoute = "High-low flat defender",
+                historicalWinRatePct = 75,
+                audibleSlotTag = com.sidelineiq.app.core.model.AudibleSlot.SQUARE_X.name,
+                hotRouteShorthand = "X->Drag, Y->Seam, RB->Texas",
+                isStarredBreadAndButter = true
+            ),
+            com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity(
+                id = 12L,
+                programId = 1L,
+                targetShell = com.sidelineiq.app.core.model.CoverageShell.COVER_2,
+                preferredFieldZone = com.sidelineiq.app.core.model.FieldZone.OPEN_FIELD,
+                formationName = "Gun Trips TE",
+                playName = "Smash Post",
+                primaryReadAndHotRoute = "Split safeties",
+                historicalWinRatePct = 72,
+                audibleSlotTag = com.sidelineiq.app.core.model.AudibleSlot.TRIANGLE_Y.name
+            ),
+            com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity(
+                id = 13L,
+                programId = 1L,
+                targetShell = com.sidelineiq.app.core.model.CoverageShell.MATCH_PALMS,
+                preferredFieldZone = com.sidelineiq.app.core.model.FieldZone.OPEN_FIELD,
+                formationName = "Gun Trips TE",
+                playName = "Inside Zone RPO",
+                primaryReadAndHotRoute = "Count box",
+                historicalWinRatePct = 70,
+                audibleSlotTag = com.sidelineiq.app.core.model.AudibleSlot.L1_LB.name
+            )
+        )
+
+        val starredOnly = eng.rankPlaysWithBayesianLiveLogs(customNotes, logs, onlyStarredBreadAndButter = true)
+        assertEquals(1, starredOnly.size)
+        assertEquals(listOf("X->Drag", "Y->Seam", "RB->Texas"), starredOnly[0].parsedHotRoutes)
+        assertTrue(starredOnly[0].posteriorWinRatePct >= 75) // Flood Divide worked in logs -> posterior boosted!
+
+        val allRanked = eng.rankPlaysWithBayesianLiveLogs(customNotes, logs, onlyStarredBreadAndButter = false)
+        val bags = eng.buildFormationAudibleBags(allRanked)
+        assertEquals(1, bags.size)
+        assertFalse(bags[0].coversManBlitz)
+        assertTrue(bags[0].blindspotWarnings.any { it.contains("Man-Blitz") })
+
+        val exportedJson = eng.exportPlaybookCounterPackJson(customNotes)
+        val reimported = eng.importPlaybookCounterPackJson(exportedJson, targetProgramId = 99L)
+        assertEquals(3, reimported.size)
+        assertEquals("X->Drag, Y->Seam, RB->Texas", reimported[0].hotRouteShorthand)
+        assertTrue(reimported[0].isStarredBreadAndButter)
+    }
 }

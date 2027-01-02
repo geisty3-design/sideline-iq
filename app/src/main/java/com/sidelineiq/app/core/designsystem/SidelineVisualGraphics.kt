@@ -51,6 +51,8 @@ fun SidelineFieldCanvas(
     maxFgRangeYards: Int,
     windMph: Int,
     windAxis: WindVectorAxis,
+    driveStartYardLine: Int? = null,
+    driveBadgeText: String? = null,
     modifier: Modifier = Modifier
 ) {
     val clampedSpot = yardLineFromOwnGoal.coerceIn(1, 99)
@@ -141,6 +143,31 @@ fun SidelineFieldCanvas(
 
                 // Blue Line of Scrimmage
                 val ballX = endZoneW + (clampedSpot / 100f) * fieldW
+                val ballY = when (hashMark) {
+                    HashMark.LEFT -> topHashY
+                    HashMark.MIDDLE -> h * 0.5f
+                    HashMark.RIGHT -> botHashY
+                }
+
+                // [W011.1] & [W011.6] Drive-Chart Progress Trail from Drive Start Yard Line to Current Ball Spot!
+                if (driveStartYardLine != null) {
+                    val startX = endZoneW + (driveStartYardLine.coerceIn(1, 99) / 100f) * fieldW
+                    if (abs(ballX - startX) > 3f) {
+                        drawLine(
+                            color = CfbEmerald.copy(alpha = 0.55f),
+                            start = Offset(startX, ballY),
+                            end = Offset(ballX, ballY),
+                            strokeWidth = 6f,
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(
+                            color = CfbEmerald,
+                            radius = 4.2f,
+                            center = Offset(startX, ballY)
+                        )
+                    }
+                }
+
                 drawLine(
                     color = MaddenElectricBlue,
                     start = Offset(ballX, 0f),
@@ -158,11 +185,6 @@ fun SidelineFieldCanvas(
                 )
 
                 // Drive direction arrow from ball to 1st-down marker
-                val ballY = when (hashMark) {
-                    HashMark.LEFT -> topHashY
-                    HashMark.MIDDLE -> h * 0.5f
-                    HashMark.RIGHT -> botHashY
-                }
                 drawLine(
                     color = CfbEmerald,
                     start = Offset(ballX, ballY),
@@ -191,7 +213,7 @@ fun SidelineFieldCanvas(
                 )
             }
 
-            // Compact Overlay Legend Badges (Own -> Opp + Wind Vector)
+            // Compact Overlay Legend Badges (Own -> Opp + Drive Momentum + Wind Vector)
             val spotLabel = if (clampedSpot > 50) "OPP ${100 - clampedSpot}" else "OWN $clampedSpot"
             val windArrow = when {
                 windMph == 0 -> "CALM"
@@ -200,7 +222,11 @@ fun SidelineFieldCanvas(
                 else -> "← ${windMph}mph HEAD"
             }
             Text(
-                text = "BALL @ $spotLabel • FG LINE OPP ${100 - fgThresholdYardLine}",
+                text = buildString {
+                    append("BALL @ $spotLabel")
+                    if (!driveBadgeText.isNullOrBlank()) append(" • $driveBadgeText")
+                    else append(" • FG OPP ${100 - fgThresholdYardLine}")
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White.copy(alpha = 0.90f),
                 fontWeight = FontWeight.Bold,

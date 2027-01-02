@@ -65,7 +65,13 @@ data class GameSessionEntity(
     val halftimeTurnoversChecked: Boolean = false,
     val halftimePressureChecked: Boolean = false,
     val halftimeRunPassChecked: Boolean = false,
-    val halftimeWearAndTearChecked: Boolean = false
+    val halftimeWearAndTearChecked: Boolean = false,
+    // Waves 011–013: Drive # tracker, Hidden-Yards opponent start spot, and archived Schedule/Recap history
+    @ColumnInfo(defaultValue = "1") val activeDriveNumber: Int = 1,
+    @ColumnInfo(defaultValue = "25") val oppAvgStartYardLine: Int = 25,
+    @ColumnInfo(defaultValue = "0") val isArchivedCompletedGame: Boolean = false,
+    @ColumnInfo(defaultValue = "") val completedRecapHeadline: String = "",
+    @ColumnInfo(defaultValue = "1") val sessionWeekNumber: Int = 1
 )
 
 @Immutable
@@ -100,7 +106,13 @@ data class PlayCallLogEntity(
     val opponentShell: CoverageShell,
     val yardsGained: Int,
     val outcomeTag: PlayOutcomeTag,
-    val timestampEpochMs: Long = System.currentTimeMillis()
+    val timestampEpochMs: Long = System.currentTimeMillis(),
+    // Waves 011–012: Drive grouping + Defensive Call-Sheet / Opponent Personnel / Pressure / Threat metadata
+    @ColumnInfo(defaultValue = "1") val driveNumber: Int = 1,
+    @ColumnInfo(defaultValue = "0") val isDefensiveCallLog: Boolean = false,
+    @ColumnInfo(defaultValue = "PERS_11") val oppPersonnelTag: String = "PERS_11",
+    @ColumnInfo(defaultValue = "FOUR_MAN_RUSH") val defPressureTypeTag: String = "FOUR_MAN_RUSH",
+    @ColumnInfo(defaultValue = "NONE") val oppThreatTag: String = "NONE"
 )
 
 @Immutable
@@ -125,5 +137,42 @@ data class PlaybookCounterNoteEntity(
     val formationName: String,
     val playName: String,
     val primaryReadAndHotRoute: String,
-    val historicalWinRatePct: Int = 70
+    val historicalWinRatePct: Int = 70,
+    // Wave 014: 4-Play Audible Slot, Monospace Hot-Route Shorthand, and Star / Bread-and-Butter Pin
+    @ColumnInfo(defaultValue = "SQUARE_X") val audibleSlotTag: String = "SQUARE_X",
+    @ColumnInfo(defaultValue = "") val hotRouteShorthand: String = "",
+    @ColumnInfo(defaultValue = "0") val isStarredBreadAndButter: Boolean = false
+)
+
+/**
+ * [W012.7] Per-Opponent Defensive Gameplan Preset persisted in Room so recurring division / rivalry
+ * opponents automatically load historical shell, pressure, and contain tendencies!
+ */
+@Immutable
+@Serializable
+@Entity(
+    tableName = "opponent_defensive_presets",
+    foreignKeys = [
+        ForeignKey(
+            entity = CoachProgramEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["programId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [
+        Index("programId"),
+        Index(value = ["programId", "normalizedOpponentKey"], unique = true)
+    ]
+)
+data class OpponentDefensivePresetEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val programId: Long,
+    val normalizedOpponentKey: String,
+    val opponentDisplayName: String,
+    val preferredBaseShell: CoverageShell,
+    val preferredPressureTag: String,
+    val primaryThreatTag: String,
+    val coachingAdjustmentsNote: String,
+    val updatedAtEpochMs: Long = System.currentTimeMillis()
 )

@@ -17,6 +17,7 @@ import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.NilValuationEntity
 import com.sidelineiq.app.data.local.entity.OcrCaptureAuditEntity
+import com.sidelineiq.app.data.local.entity.OpponentDefensivePresetEntity
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
 import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
@@ -34,8 +35,8 @@ import java.util.Locale
 
 @Serializable
 data class SidelineFullBackupPayload(
-    val backupFormatVersion: Int = 2,
-    val roomDatabaseVersion: Int = 3,
+    val backupFormatVersion: Int = 3,
+    val roomDatabaseVersion: Int = 6,
     val exportedFromWave: Int = BuildConfig.CURRENT_WAVE,
     val exportedAtEpochMs: Long = System.currentTimeMillis(),
     val preferences: CoachPreferencesSnapshot = CoachPreferencesSnapshot(),
@@ -43,6 +44,7 @@ data class SidelineFullBackupPayload(
     val gameSessions: List<GameSessionEntity> = emptyList(),
     val playCallLogs: List<PlayCallLogEntity> = emptyList(),
     val playbookCounters: List<PlaybookCounterNoteEntity> = emptyList(),
+    val opponentDefensivePresets: List<OpponentDefensivePresetEntity> = emptyList(),
     val dynastyBudgets: List<DynastyBudgetEntity> = emptyList(),
     val nilValuations: List<NilValuationEntity> = emptyList(),
     val cfbRecruits: List<CfbRecruitEntity> = emptyList(),
@@ -57,7 +59,7 @@ data class SidelineFullBackupPayload(
 )
 
 /**
- * Full 15-table Room database + DataStore JSON backup/restore + CSV Spreadsheet document intents
+ * Full 16-table Room database + DataStore JSON backup/restore + CSV Spreadsheet document intents
  * via Android 18 ACTION_CREATE_DOCUMENT / ACTION_OPEN_DOCUMENT with explicit URI permission grant flags.
  */
 class SidelineDatabaseBackupManager(
@@ -133,6 +135,7 @@ class SidelineDatabaseBackupManager(
             gameSessions = gd.getAllSessions(),
             playCallLogs = gd.getAllPlayLogs(),
             playbookCounters = gd.getAllPlaybookCounters(),
+            opponentDefensivePresets = gd.getAllOpponentDefensivePresets(),
             dynastyBudgets = dyn.getAllBudgets(),
             nilValuations = dyn.getAllNilValuations(),
             cfbRecruits = dyn.getAllRecruits(),
@@ -202,6 +205,7 @@ class SidelineDatabaseBackupManager(
             if (payload.gameSessions.isNotEmpty()) gd.insertAllSessions(payload.gameSessions)
             if (payload.playCallLogs.isNotEmpty()) gd.insertAllPlayLogs(payload.playCallLogs)
             if (payload.playbookCounters.isNotEmpty()) gd.insertAllPlaybookCounters(payload.playbookCounters)
+            if (payload.opponentDefensivePresets.isNotEmpty()) gd.insertAllOpponentDefensivePresets(payload.opponentDefensivePresets)
             if (payload.dynastyBudgets.isNotEmpty()) dyn.insertAllBudgets(payload.dynastyBudgets)
             if (payload.nilValuations.isNotEmpty()) dyn.insertAllNilValuations(payload.nilValuations)
             if (payload.cfbRecruits.isNotEmpty()) dyn.insertRecruits(payload.cfbRecruits)
@@ -224,6 +228,7 @@ class SidelineDatabaseBackupManager(
             payload.gameSessions.size +
             payload.playCallLogs.size +
             payload.playbookCounters.size +
+            payload.opponentDefensivePresets.size +
             payload.cfbRecruits.size +
             payload.maddenContracts.size +
             payload.maddenDraftProspects.size +

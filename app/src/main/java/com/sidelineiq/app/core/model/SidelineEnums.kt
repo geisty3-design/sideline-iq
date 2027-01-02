@@ -158,3 +158,37 @@ enum class AcceleratedClockRunoff(val remainingPlayClockSec: Int, val label: Str
     SEC_15(15, "15s Left"),
     SEC_10(10, "10s Left")
 }
+
+@Serializable
+enum class AudibleSlot(val controllerTag: String, val shortPill: String) {
+    SQUARE_X("Square / X", "□/X"),
+    TRIANGLE_Y("Triangle / Y", "△/Y"),
+    L1_LB("L1 / LB", "L1/LB"),
+    R1_RB("R1 / RB", "R1/RB")
+}
+
+@Serializable
+enum class OpponentPersonnelGroup(val label: String) {
+    PERS_11("11 Pers (1RB 1TE 3WR)"),
+    PERS_12("12 Pers (1RB 2TE 2WR)"),
+    PERS_21("21 Pers (2RB 1TE 2WR)"),
+    EMPTY("Empty (0RB 5WR)"),
+    FIVE_WIDE("5-Wide Spread")
+}
+
+@Serializable
+enum class DefensivePressurePackage(val label: String) {
+    FOUR_MAN_RUSH("4-Man Rush"),
+    SIM_CREEPER("Sim Creeper"),
+    NICKEL_BLITZ("Nickel Blitz"),
+    COVER_0_FIRE("Cover 0 Fire")
+}
+
+@Serializable
+enum class OpponentThreatTell(val label: String) {
+    NONE("Balanced"),
+    RPO_READ("RPO Glance/Bubble"),
+    QB_SCRAMBLE("QB Scramble"),
+    CORNER_FLOOD("Corner / Flood")
+}
+

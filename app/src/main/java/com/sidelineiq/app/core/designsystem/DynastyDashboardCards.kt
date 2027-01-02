@@ -554,3 +554,137 @@ private fun DdCompareMetricCell(
         )
     }
 }
+
+@Immutable
+data class DdScheduleRecapItem(
+    val idKey: String,
+    val weekNumber: Int,
+    val opponentName: String,
+    val myScore: Int,
+    val oppScore: Int,
+    val recapBullets: List<String>
+)
+
+/**
+ * [W011.6]–[W014.6] Dynasty Dashboard Week-by-Week Schedule Scoreboard Strip (`W/L` pills)
+ * + Team-vs-Team Score Split Bar + Readable Weekly Game Recap Story Card!
+ */
+@Composable
+fun DynastyDashboardScheduleRecapCard(
+    games: List<DdScheduleRecapItem>,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    var selectedGameKey by rememberSaveable { mutableStateOf("") }
+    val activeGame = games.firstOrNull { it.idKey == selectedGameKey } ?: games.lastOrNull()
+
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(15.dp),
+        color = DdNavyCard,
+        border = BorderStroke(1.2.dp, DdNavyBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            val wins = games.count { it.myScore > it.oppScore }
+            val losses = games.count { it.myScore < it.oppScore }
+            val ties = games.count { it.myScore == it.oppScore }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "DYNASTY DASHBOARD • SCHEDULE & WEEKLY RECAPS",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor
+                )
+                Text(
+                    text = if (games.isEmpty()) "0 GAMES" else "$wins-$losses${if (ties > 0) "-$ties" else ""}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = CfbEmerald
+                )
+            }
+
+            if (games.isEmpty()) {
+                Text(
+                    text = "Tap 'Archive Completed Game -> Schedule & Sheets' when Q4 ends to build your Week-by-Week Scoreboard Strip & Weekly Game Recaps.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HudMutedText
+                )
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .systemGestureExclusion()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    games.forEach { g ->
+                        val isWin = g.myScore > g.oppScore
+                        val isLoss = g.myScore < g.oppScore
+                        val wlChar = if (isWin) "W" else if (isLoss) "L" else "T"
+                        val pillAccent = if (isWin) CfbEmerald else if (isLoss) AlertCrimson else TacticalAmber
+                        val isSelected = activeGame?.idKey == g.idKey
+
+                        OutlinedButton(
+                            onClick = { selectedGameKey = g.idKey },
+                            modifier = Modifier.heightIn(min = 42.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (isSelected) pillAccent.copy(alpha = 0.22f) else DdPillSurface,
+                                contentColor = Color.White
+                            ),
+                            border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, pillAccent),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "WK ${g.weekNumber} $wlChar ${g.myScore}-${g.oppScore} ${g.opponentName.take(8)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = pillAccent
+                            )
+                        }
+                    }
+                }
+
+                activeGame?.let { g ->
+                    val totalPts = (g.myScore + g.oppScore).coerceAtLeast(1)
+                    val myShare = (g.myScore.toFloat() / totalPts.toFloat()).coerceIn(0.08f, 0.92f)
+                    VisualStatBar(
+                        label = "Week ${g.weekNumber} Matchup Split vs ${g.opponentName}",
+                        valueLabel = "${g.myScore} - ${g.oppScore}",
+                        fraction = myShare,
+                        barColor = if (g.myScore >= g.oppScore) CfbEmerald else AlertCrimson
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(DdPillSurface)
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "WEEK ${g.weekNumber} GAME RECAP • VS ${g.opponentName.uppercase(Locale.US)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TacticalAmber
+                        )
+                        g.recapBullets.forEach { bullet ->
+                            Text(
+                                text = "• $bullet",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

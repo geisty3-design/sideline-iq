@@ -121,7 +121,11 @@ fun SidelineIqRootApp(
     val memoryHealth by BitmapLifecycleGuard.health.collectAsStateWithLifecycle()
 
     val gameDayVm: GameDayViewModel = viewModel(
-        factory = GameDayViewModel.factory(container.prefsRepository, container.gameDayRepository)
+        factory = GameDayViewModel.factory(
+            prefsRepo = container.prefsRepository,
+            gameDayRepo = container.gameDayRepository,
+            careerVaultRepo = container.careerVaultRepository
+        )
     )
     val cfbVm: CfbDynastyViewModel = viewModel(
         factory = CfbDynastyViewModel.factory(container.prefsRepository, container.dynastyRepository)
@@ -332,6 +336,9 @@ fun SidelineIqRootApp(
                             onSelectTab = gameDayVm::selectTab,
                             onSaveProgramAndMatchup = gameDayVm::saveProgramAndMatchup,
                             onAddPlaybookCounter = gameDayVm::addCustomPlaybookCounter,
+                            onToggleStarPlaybookCounter = gameDayVm::toggleStarPlaybookCounter,
+                            onBuildExportedPlaybookJson = gameDayVm::buildExportedPlaybookPackJson,
+                            onImportPlaybookPackJson = gameDayVm::importPlaybookPackFromJson,
                             onDeletePlaybookCounter = gameDayVm::deletePlaybookCounter,
                             onDeletePlayLog = gameDayVm::deletePlayLog,
                             onStepDistance = gameDayVm::stepYardsToGain,
@@ -353,6 +360,16 @@ fun SidelineIqRootApp(
                             onToggleSituationalFilter = gameDayVm::toggleSituationalLogFilter,
                             onUndoLastStep = gameDayVm::undoLastSessionStep,
                             onSelectShell = gameDayVm::selectShell,
+                            onSelectPlayCategory = gameDayVm::selectPlayCategory,
+                            onSelectOppPersonnel = gameDayVm::selectOppPersonnel,
+                            onSelectDefPressure = gameDayVm::selectDefPressure,
+                            onSelectOppThreat = gameDayVm::selectOppThreat,
+                            onToggleAutoAdvanceSpot = gameDayVm::toggleAutoAdvanceSpot,
+                            onToggleOnlyStarredPlays = gameDayVm::toggleOnlyStarredMoneyPlays,
+                            onStartNextDrive = gameDayVm::startNextDrive,
+                            onStepOppAvgStartYardLine = gameDayVm::stepOppAvgStartYardLine,
+                            onSaveOpponentDefensivePreset = gameDayVm::saveOpponentDefensiveGameplanPreset,
+                            onArchiveCompletedGameAndSyncVault = gameDayVm::archiveCompletedGameAndSyncVault,
                             onQuickLogPlay = gameDayVm::quickLogPlay,
                             onToggleChecklist = gameDayVm::toggleChecklistFlag
                         )
