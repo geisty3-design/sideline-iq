@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.sidelineiq.app.core.model.AcceleratedClockRunoff
@@ -77,6 +78,10 @@ class CoachPreferencesRepository(private val context: Context) {
 
         // Wave 005 [MAJOR UPGRADE #01]: LTPO 10Hz Idle / 120Hz Thumb Adaptive Frame Pacing
         val LTPO_ADAPTIVE_120HZ = booleanPreferencesKey("wave005_ltpo_adaptive_10_120hz")
+
+        // Apple Sports / ESPN Clean Light vs Sleeper Midnight Slate Theme + Custom Team Color Override
+        val LIGHT_SPORTS_THEME = booleanPreferencesKey("sports_clean_light_theme")
+        val CUSTOM_TEAM_COLOR_HEX = longPreferencesKey("custom_team_color_hex")
     }
 
     // [W004.4] distinctUntilChanged() guards on every preference pipeline prevent redundant Top 40% HUD recompositions
@@ -301,6 +306,22 @@ class CoachPreferencesRepository(private val context: Context) {
 
     suspend fun setLastCareerTab(tabName: String) {
         context.sidelineDataStore.edit { it[Keys.LAST_CAREER_TAB] = tabName }
+    }
+
+    val lightSportsThemeFlow: Flow<Boolean> = context.sidelineDataStore.data.map { prefs ->
+        prefs[Keys.LIGHT_SPORTS_THEME] ?: true
+    }.distinctUntilChanged()
+
+    val customTeamColorHexFlow: Flow<Long> = context.sidelineDataStore.data.map { prefs ->
+        prefs[Keys.CUSTOM_TEAM_COLOR_HEX] ?: 0L
+    }.distinctUntilChanged()
+
+    suspend fun setLightSportsTheme(isLight: Boolean) {
+        context.sidelineDataStore.edit { it[Keys.LIGHT_SPORTS_THEME] = isLight }
+    }
+
+    suspend fun setCustomTeamColorHex(hex: Long) {
+        context.sidelineDataStore.edit { it[Keys.CUSTOM_TEAM_COLOR_HEX] = hex }
     }
 
     suspend fun setGoogleSheetWorkbookUrl(url: String) {

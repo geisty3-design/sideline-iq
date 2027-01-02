@@ -17,18 +17,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -41,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,26 +49,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sidelineiq.app.core.designsystem.AlertCrimson
-import com.sidelineiq.app.core.designsystem.CfbEmerald
 import com.sidelineiq.app.core.designsystem.CoverageShellDiagramCanvas
 import com.sidelineiq.app.core.designsystem.DynastyEmptyStateCard
 import com.sidelineiq.app.core.designsystem.DynastySectionHeader
 import com.sidelineiq.app.core.designsystem.DynastySegmentedPills
-import com.sidelineiq.app.core.designsystem.HudMutedText
-import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
-import com.sidelineiq.app.core.designsystem.OledTrueBlack
-import com.sidelineiq.app.core.designsystem.SidelineCard
-import com.sidelineiq.app.core.designsystem.SidelineCardBorder
-import com.sidelineiq.app.core.designsystem.SidelineCardElevated
+import com.sidelineiq.app.core.designsystem.LocalSportsPalette
 import com.sidelineiq.app.core.designsystem.SidelineFieldCanvas
-import com.sidelineiq.app.core.designsystem.SidelineTextField
-import com.sidelineiq.app.core.designsystem.TacticalAmber
-import com.sidelineiq.app.core.media.SidelineTradingCardAvatar
+import com.sidelineiq.app.core.designsystem.SportsCard
+import com.sidelineiq.app.core.designsystem.SportsTextField
+import com.sidelineiq.app.core.designsystem.TeamCrestBadge
 import com.sidelineiq.app.core.model.AudibleSlot
 import com.sidelineiq.app.core.model.CoverageShell
 import com.sidelineiq.app.core.model.FieldZone
 import com.sidelineiq.app.core.model.PlayOutcomeTag
+import com.sidelineiq.app.core.model.TeamCatalog
 import com.sidelineiq.app.data.local.entity.GameSessionEntity
 import com.sidelineiq.app.data.local.entity.PlayCallLogEntity
 import com.sidelineiq.app.data.local.entity.PlaybookCounterNoteEntity
@@ -79,7 +72,10 @@ import java.util.Locale
 
 private val LIVE_YARD_CHIPS = listOf(-4, 0, 4, 8, 15, 25)
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Tab 2 — Clean Apple Sports / ESPN Season Schedule & Results, with Playbook and optional
+ * Live Sideline Coach tucked into clean secondary segments.
+ */
 @Composable
 fun GamesAndCoachScreen(
     contentPadding: PaddingValues,
@@ -140,9 +136,10 @@ fun GamesAndCoachScreen(
     onImportPlaybookPackJson: (String) -> Unit
 ) {
     val context = LocalContext.current
-    val accent = MaterialTheme.colorScheme.primary
+    val palette = LocalSportsPalette.current
 
     var selectedSubTab by rememberSaveable { mutableIntStateOf(0) }
+    var resultFilterIdx by rememberSaveable { mutableIntStateOf(0) } // 0=All, 1=Wins, 2=Losses
     var showQuickScoreSheet by rememberSaveable { mutableStateOf(false) }
     var showStartLiveSheet by rememberSaveable { mutableStateOf(false) }
     var showAddPlaySheet by rememberSaveable { mutableStateOf(false) }
@@ -153,67 +150,51 @@ fun GamesAndCoachScreen(
     val wins = archivedGames.count { it.myScore > it.oppScore }
     val losses = archivedGames.count { it.myScore < it.oppScore }
     val ties = archivedGames.count { it.myScore == it.oppScore }
-    val recordLabel = buildString {
-        append("$wins-$losses")
-        if (ties > 0) append("-$ties")
-    }
+    val recordLabel = if (ties > 0) "$wins-$losses-$ties" else "$wins-$losses"
+
     val avgPf = if (archivedGames.isNotEmpty()) {
         String.format(Locale.US, "%.1f", archivedGames.map { it.myScore }.average())
-    } else "--"
+    } else "0.0"
     val avgPa = if (archivedGames.isNotEmpty()) {
         String.format(Locale.US, "%.1f", archivedGames.map { it.oppScore }.average())
-    } else "--"
+    } else "0.0"
     val pointDiff = archivedGames.sumOf { it.myScore - it.oppScore }
+
+    val myTeamPreset = remember(state.program?.teamName, state.activeGame) {
+        TeamCatalog.resolveTeam(state.program?.teamName, state.activeGame)
+    }
+
+    val displayedGames = remember(archivedGames, resultFilterIdx) {
+        when (resultFilterIdx) {
+            1 -> archivedGames.filter { it.myScore > it.oppScore }
+            2 -> archivedGames.filter { it.myScore < it.oppScore }
+            else -> archivedGames
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
             DynastySegmentedPills(
-                options = listOf("Schedule & Recaps", "Live Coach", "Playbook (${state.customCounters.size})"),
+                options = listOf("Schedule", "Playbook (${state.customCounters.size})", "Live Coach"),
                 selectedIndex = selectedSubTab,
                 onSelect = { selectedSubTab = it }
             )
         }
 
-        state.loadedOpponentPresetBanner?.let { banner ->
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SidelineCardElevated,
-                    border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = banner,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
-                    )
-                }
-            }
-        }
-
         when (selectedSubTab) {
             // =========================================================================
-            // SUB-TAB 0: SCHEDULE & RECAPS
+            // SUB-TAB 0: CLEAN APPLE SPORTS SEASON SCHEDULE
             // =========================================================================
             0 -> {
                 item {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = SidelineCard,
-                        border = BorderStroke(1.dp, SidelineCardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
+                    SportsCard {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -221,27 +202,26 @@ fun GamesAndCoachScreen(
                             ) {
                                 Column {
                                     Text(
-                                        text = "${state.program?.teamName ?: state.activeGame.shortLabel} Season Schedule",
-                                        style = MaterialTheme.typography.titleMedium,
+                                        text = "${state.program?.seasonYear ?: 2027} Season Schedule",
+                                        style = MaterialTheme.typography.titleLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = palette.textPrimary
                                     )
                                     Text(
-                                        text = "Year ${state.program?.seasonYear ?: 2027} • Week ${state.program?.weekNumber ?: 1}",
+                                        text = "${myTeamPreset.fullDisplayName} • Week ${state.program?.weekNumber ?: 1}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = HudMutedText
+                                        color = palette.textSecondary
                                     )
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = accent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f))
+                                    color = palette.teamAccent.copy(alpha = 0.14f)
                                 ) {
                                     Text(
                                         text = recordLabel,
-                                        style = MaterialTheme.typography.titleSmall,
+                                        style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = accent,
+                                        color = palette.teamAccent,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
@@ -251,13 +231,13 @@ fun GamesAndCoachScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                ScheduleMetricTile("Games", "${archivedGames.size}", Color.White, Modifier.weight(1f))
-                                ScheduleMetricTile("Pts / Gm", avgPf, CfbEmerald, Modifier.weight(1f))
-                                ScheduleMetricTile("Allowed", avgPa, TacticalAmber, Modifier.weight(1f))
-                                ScheduleMetricTile(
+                                ScheduleMetricBox("Played", "${archivedGames.size}", palette.textPrimary, Modifier.weight(1f))
+                                ScheduleMetricBox("Pts / Gm", avgPf, palette.winGreen, Modifier.weight(1f))
+                                ScheduleMetricBox("Opp / Gm", avgPa, palette.textPrimary, Modifier.weight(1f))
+                                ScheduleMetricBox(
                                     "Diff",
-                                    if (pointDiff > 0) "+$pointDiff" else "$pointDiff",
-                                    if (pointDiff >= 0) CfbEmerald else AlertCrimson,
+                                    if (pointDiff >= 0) "+$pointDiff" else "$pointDiff",
+                                    if (pointDiff >= 0) palette.winGreen else palette.lossRed,
                                     Modifier.weight(1f)
                                 )
                             }
@@ -269,24 +249,20 @@ fun GamesAndCoachScreen(
                                 Button(
                                     onClick = { showQuickScoreSheet = true },
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .weight(1.3f)
                                         .heightIn(min = 46.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = accent,
-                                        contentColor = Color.Black
+                                        containerColor = palette.teamAccent,
+                                        contentColor = palette.onTeamAccent
                                     )
                                 ) {
-                                    Text(
-                                        text = "Log Game Score",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Text("Log Game Score", fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
                                     onClick = {
                                         if (state.session != null && !state.session.isArchivedCompletedGame) {
-                                            selectedSubTab = 1
+                                            selectedSubTab = 2
                                         } else {
                                             showStartLiveSheet = true
                                         }
@@ -295,66 +271,17 @@ fun GamesAndCoachScreen(
                                         .weight(1f)
                                         .heightIn(min = 46.dp),
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, SidelineCardBorder)
+                                    border = BorderStroke(1.dp, palette.hairline)
                                 ) {
                                     Text(
                                         text = if (state.session != null && !state.session.isArchivedCompletedGame) {
-                                            "Resume Live Game"
+                                            "Resume Live"
                                         } else {
-                                            "Start Live Game"
+                                            "Sideline Coach"
                                         },
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.SemiBold
                                     )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val liveSession = state.session?.takeIf { !it.isArchivedCompletedGame }
-                if (liveSession != null) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = SidelineCardElevated,
-                            border = BorderStroke(1.dp, CfbEmerald.copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedSubTab = 1 }
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "IN PROGRESS • Q${liveSession.quarter}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = CfbEmerald,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "${state.program?.teamName ?: "My Team"} ${liveSession.myScore} — ${liveSession.opponentName} ${liveSession.oppScore}",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = "Tap to open Live Game-Day Coach or finish & archive",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HudMutedText
-                                    )
-                                }
-                                OutlinedButton(
-                                    onClick = { onArchiveCompletedGameAndSyncVault("") },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, CfbEmerald)
-                                ) {
-                                    Text("Finish", color = CfbEmerald, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -364,19 +291,38 @@ fun GamesAndCoachScreen(
                 if (archivedGames.isEmpty()) {
                     item {
                         DynastyEmptyStateCard(
-                            title = "No Completed Games Logged Yet",
-                            subtitle = "Finish a game in EA Sports ${state.activeGame.shortLabel} and tap 'Log Game Score' to track your season record, point differential, and weekly recaps.",
-                            ctaLabel = "Log First Game Score",
+                            title = "Log Your Season Games",
+                            subtitle = "Record each week's final score in seconds — opponents automatically appear with their real college or NFL team colors.",
+                            ctaLabel = "Log Week ${state.program?.weekNumber ?: 1} Score",
                             onCtaClick = { showQuickScoreSheet = true }
                         )
                     }
                 } else {
                     item {
-                        DynastySectionHeader(title = "Completed Games (${archivedGames.size})")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DynastySectionHeader(
+                                title = "Results (${displayedGames.size})",
+                                modifier = Modifier.weight(1f)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("All", "Wins", "Losses").forEachIndexed { idx, lbl ->
+                                    FilterChip(
+                                        selected = resultFilterIdx == idx,
+                                        onClick = { resultFilterIdx = idx },
+                                        label = { Text(lbl) }
+                                    )
+                                }
+                            }
+                        }
                     }
-                    items(archivedGames, key = { it.id }) { game ->
-                        CompletedGameRecapCard(
-                            teamName = state.program?.teamName ?: "My Team",
+
+                    items(displayedGames, key = { it.id }) { game ->
+                        AppleSportsGameResultCard(
+                            activeGame = state.activeGame,
                             game = game
                         )
                     }
@@ -384,9 +330,94 @@ fun GamesAndCoachScreen(
             }
 
             // =========================================================================
-            // SUB-TAB 1: LIVE GAME-DAY COACH
+            // SUB-TAB 1: CUSTOM PLAYBOOK
             // =========================================================================
             1 -> {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SportsTextField(
+                            value = playbookSearchQuery,
+                            onValueChange = { playbookSearchQuery = it },
+                            label = "Search formation, play, or shell...",
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = { showAddPlaySheet = true },
+                            modifier = Modifier.heightIn(min = 50.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.teamAccent,
+                                contentColor = palette.onTeamAccent
+                            )
+                        ) {
+                            Text("+ Play", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                val filteredPlays = state.customCounters.filter { note ->
+                    playbookSearchQuery.isBlank() ||
+                        note.playName.contains(playbookSearchQuery, ignoreCase = true) ||
+                        note.formationName.contains(playbookSearchQuery, ignoreCase = true) ||
+                        note.targetShell.shortLabel.contains(playbookSearchQuery, ignoreCase = true)
+                }
+
+                if (filteredPlays.isEmpty()) {
+                    item {
+                        DynastyEmptyStateCard(
+                            title = "Save Your Money Plays",
+                            subtitle = "Keep a clean list of your favorite formations, coverage beaters, and hot routes.",
+                            ctaLabel = "+ Add First Play",
+                            onCtaClick = { showAddPlaySheet = true }
+                        )
+                    }
+                } else {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    val json = onBuildExportedPlaybookJson()
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Sideline IQ Playbook Pack", json))
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.hairline)
+                            ) {
+                                Text("Copy JSON", color = palette.textPrimary)
+                            }
+                            OutlinedButton(
+                                onClick = { showImportJsonSheet = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.hairline)
+                            ) {
+                                Text("Import JSON", color = palette.textPrimary)
+                            }
+                        }
+                    }
+
+                    items(filteredPlays, key = { it.id }) { note ->
+                        PlaybookCleanCard(
+                            note = note,
+                            onToggleStar = { onToggleStarPlaybookCounter(note) },
+                            onDelete = { onDeletePlaybookCounter(note) }
+                        )
+                    }
+                }
+            }
+
+            // =========================================================================
+            // SUB-TAB 2: OPTIONAL LIVE SIDELINE COACH
+            // =========================================================================
+            2 -> {
                 item {
                     LiveCoachInteractiveSection(
                         state = state,
@@ -416,96 +447,14 @@ fun GamesAndCoachScreen(
                     )
                 }
             }
-
-            // =========================================================================
-            // SUB-TAB 2: PLAYBOOK & AUDIBLES
-            // =========================================================================
-            2 -> {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        SidelineTextField(
-                            value = playbookSearchQuery,
-                            onValueChange = { playbookSearchQuery = it },
-                            label = "Search formation, play, or coverage...",
-                            modifier = Modifier.weight(1f)
-                        )
-                        Button(
-                            onClick = { showAddPlaySheet = true },
-                            modifier = Modifier.heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = accent,
-                                contentColor = Color.Black
-                            )
-                        ) {
-                            Text("+ Add Play", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                val json = onBuildExportedPlaybookJson()
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(ClipData.newPlainText("Sideline IQ Playbook Pack", json))
-                            },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SidelineCardBorder)
-                        ) {
-                            Text("Copy Playbook JSON", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                        }
-                        OutlinedButton(
-                            onClick = { showImportJsonSheet = true },
-                            modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SidelineCardBorder)
-                        ) {
-                            Text("Import Playbook JSON", style = MaterialTheme.typography.labelMedium, color = Color.White)
-                        }
-                    }
-                }
-
-                val filteredPlays = state.customCounters.filter { note ->
-                    playbookSearchQuery.isBlank() ||
-                        note.playName.contains(playbookSearchQuery, ignoreCase = true) ||
-                        note.formationName.contains(playbookSearchQuery, ignoreCase = true) ||
-                        note.targetShell.shortLabel.contains(playbookSearchQuery, ignoreCase = true)
-                }
-
-                if (filteredPlays.isEmpty()) {
-                    item {
-                        DynastyEmptyStateCard(
-                            title = "Your Custom Playbook Is Clean",
-                            subtitle = "Save your favorite money plays, hot routes, and coverage beaters so Sideline IQ recommends them automatically during games.",
-                            ctaLabel = "+ Add First Play",
-                            onCtaClick = { showAddPlaySheet = true }
-                        )
-                    }
-                } else {
-                    items(filteredPlays, key = { it.id }) { note ->
-                        PlaybookNoteCleanCard(
-                            note = note,
-                            onToggleStar = { onToggleStarPlaybookCounter(note) },
-                            onDelete = { onDeletePlaybookCounter(note) }
-                        )
-                    }
-                }
-            }
         }
     }
 
     if (showQuickScoreSheet) {
         QuickLogCompletedGameSheet(
+            activeGame = state.activeGame,
+            myTeamName = myTeamPreset.name,
+            currentConference = state.program?.conferenceOrDivision?.ifBlank { myTeamPreset.conferenceOrDivision }.orEmpty(),
             defaultOpponent = state.session?.takeIf { !it.isArchivedCompletedGame }?.opponentName.orEmpty(),
             weekNumber = state.program?.weekNumber ?: 1,
             onDismiss = { showQuickScoreSheet = false },
@@ -519,12 +468,6 @@ fun GamesAndCoachScreen(
     if (showStartLiveSheet) {
         StartLiveMatchupSheet(
             currentTeamName = state.program?.teamName.orEmpty(),
-            currentSeasonYear = state.program?.seasonYear ?: 2027,
-            currentWeek = state.program?.weekNumber ?: 1,
-            currentConf = state.program?.conferenceOrDivision.orEmpty(),
-            currentOffPb = state.program?.offensivePlaybook.orEmpty(),
-            currentDefPb = state.program?.defensivePlaybook.orEmpty(),
-            currentLogo = state.program?.teamLogoPath,
             onDismiss = { showStartLiveSheet = false },
             onStart = { team, opp, qtr, mins ->
                 onSaveProgramAndMatchup(
@@ -547,7 +490,7 @@ fun GamesAndCoachScreen(
                     state.program?.teamLogoPath
                 )
                 showStartLiveSheet = false
-                selectedSubTab = 1
+                selectedSubTab = 2
             }
         )
     }
@@ -575,10 +518,8 @@ fun GamesAndCoachScreen(
 }
 
 /**
- * Pull-up Live Game-Day Coach Bottom Sheet so the user can summon the situational 4th-down,
- * clock, and play-call assistant directly over the Home Dashboard or any tab!
+ * Optional Pull-Up Live Sideline Coach Sheet accessible from the subtle football icon in the Top Bar.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LiveCoachPullUpBottomSheet(
     state: GameDayUiState,
@@ -604,12 +545,13 @@ fun LiveCoachPullUpBottomSheet(
     onQuickLogPlay: (PlayOutcomeTag, String, Int?) -> Unit,
     onDeletePlayLog: (PlayCallLogEntity) -> Unit
 ) {
+    val palette = LocalSportsPalette.current
     var showInlineStartForm by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = OledTrueBlack
+        containerColor = palette.canvas
     ) {
         Column(
             modifier = Modifier
@@ -624,13 +566,13 @@ fun LiveCoachPullUpBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Live Game-Day Coach (${state.activeGame.shortLabel})",
+                    text = "Sideline Coach (${state.activeGame.shortLabel})",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = palette.textPrimary
                 )
                 TextButton(onClick = onDismiss) {
-                    Text("Done", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                    Text("Done", color = palette.teamAccent, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -699,14 +641,14 @@ private fun LiveCoachInteractiveSection(
     onQuickLogPlay: (PlayOutcomeTag, String, Int?) -> Unit,
     onDeletePlayLog: (PlayCallLogEntity) -> Unit
 ) {
+    val palette = LocalSportsPalette.current
     val session = state.session?.takeIf { !it.isArchivedCompletedGame }
-    val accent = MaterialTheme.colorScheme.primary
 
     if (session == null) {
         DynastyEmptyStateCard(
-            title = "Ready for Kickoff",
-            subtitle = "Start a live game session to get instant 4th-down calls, 2-point math, clock-burn plans, 100-yard field visualization, and coverage counter suggestions.",
-            ctaLabel = "Start Live Matchup",
+            title = "Optional In-Game Sideline Coach",
+            subtitle = "Get real-time 4th-down win-probability calls, 2-point conversion guidance, end-of-half clock math, and coverage counter plays while you play.",
+            ctaLabel = "Start Live Game Session",
             onCtaClick = onOpenStartMatchupModal
         )
         return
@@ -736,17 +678,8 @@ private fun LiveCoachInteractiveSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // 1. Clean Broadcast Scoreboard & Clock Card
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SidelineCard,
-            border = BorderStroke(1.dp, SidelineCardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        SportsCard {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -758,47 +691,45 @@ private fun LiveCoachInteractiveSection(
                     ) {
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = accent.copy(alpha = 0.16f),
+                            color = palette.teamAccent.copy(alpha = 0.14f),
                             modifier = Modifier.clickable { onCycleQuarter() }
                         ) {
                             Text(
                                 text = "$qLabel • $clockFormatted",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = accent,
+                                color = palette.teamAccent,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (state.weHavePossession) CfbEmerald.copy(alpha = 0.18f) else TacticalAmber.copy(alpha = 0.18f),
+                            color = palette.surfaceMuted,
+                            border = BorderStroke(1.dp, palette.hairline),
                             modifier = Modifier.clickable { onTogglePossession() }
                         ) {
                             Text(
-                                text = if (state.weHavePossession) "Offense (Tap to Flip)" else "Defense (Tap to Flip)",
+                                text = if (state.weHavePossession) "Offense" else "Defense",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = if (state.weHavePossession) CfbEmerald else TacticalAmber,
+                                color = palette.textPrimary,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
                     }
-
                     TextButton(onClick = onOpenStartMatchupModal) {
-                        Text("New Game", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
+                        Text("New Game", color = palette.textSecondary)
                     }
                 }
 
-                // Score Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     ScoreControlBox(
                         teamName = state.program?.teamName ?: "My Team",
                         score = session.myScore,
                         timeouts = session.myTimeouts,
-                        accent = CfbEmerald,
                         onAddTd = { onStepScore(true, 7) },
                         onAddFg = { onStepScore(true, 3) },
                         onMinusOne = { onStepScore(true, -1) },
@@ -809,7 +740,6 @@ private fun LiveCoachInteractiveSection(
                         teamName = session.opponentName,
                         score = session.oppScore,
                         timeouts = session.oppTimeouts,
-                        accent = TacticalAmber,
                         onAddTd = { onStepScore(false, 7) },
                         onAddFg = { onStepScore(false, 3) },
                         onMinusOne = { onStepScore(false, -1) },
@@ -818,7 +748,6 @@ private fun LiveCoachInteractiveSection(
                     )
                 }
 
-                // Quick Clock Chips
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -831,17 +760,9 @@ private fun LiveCoachInteractiveSection(
             }
         }
 
-        // 2. 100-Yard Field Visualizer + Ball Spot & Down Controls
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SidelineCard,
-            border = BorderStroke(1.dp, SidelineCardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+        // Field & Down/Distance
+        SportsCard {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -851,34 +772,24 @@ private fun LiveCoachInteractiveSection(
                         text = "$downLabel & ${session.yardsToGain} at $spotText",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                        color = palette.textPrimary
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         state.undoBannerLabel?.let {
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = TacticalAmber.copy(alpha = 0.2f),
-                                modifier = Modifier.clickable { onUndoLastStep() }
-                            ) {
-                                Text(
-                                    text = "Undo",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = TacticalAmber,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            TextButton(onClick = onUndoLastStep) {
+                                Text("Undo", color = palette.teamAccent, fontWeight = FontWeight.Bold)
                             }
                         }
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = SidelineCardElevated,
+                            color = palette.surfaceMuted,
                             modifier = Modifier.clickable { onCycleHash() }
                         ) {
                             Text(
                                 text = "${session.currentHash.label} Hash",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = HudMutedText,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
                             )
                         }
                     }
@@ -912,27 +823,20 @@ private fun LiveCoachInteractiveSection(
                     QuickActionPill("Spot -5", onClick = { onStepYardLine(-5) }, modifier = Modifier.weight(1f))
                     QuickActionPill("Spot +5", onClick = { onStepYardLine(5) }, modifier = Modifier.weight(1f))
                     QuickActionPill("Spot +15", onClick = { onStepYardLine(15) }, modifier = Modifier.weight(1f))
-                    QuickActionPill("New Drive (25)", onClick = { onStartNextDrive(25) }, modifier = Modifier.weight(1.3f))
+                    QuickActionPill("New Drive", onClick = { onStartNextDrive(25) }, modifier = Modifier.weight(1.1f))
                 }
             }
         }
 
-        // 3. Plain-English Coaching Recommendation Card (4th Down, 2-Pt & Clock)
+        // Coach's Recommendation Card
         val fourth = state.fourthDownRec
         val clock = state.clockBurnPlan
         val twoPt = state.twoPointRec
-        val callColor = when {
-            clock?.canKneelOutImmediately == true -> CfbEmerald
-            !state.weHavePossession -> TacticalAmber
-            fourth?.recommendedCall == FourthDownCall.GO_FOR_IT -> CfbEmerald
-            fourth?.recommendedCall == FourthDownCall.FIELD_GOAL -> TacticalAmber
-            else -> MaddenElectricBlue
-        }
         val headlineCall = when {
-            clock?.canKneelOutImmediately == true -> "VICTORY FORMATION — KNEEL OUT"
-            !state.weHavePossession -> "DEFENSE: ${state.defensiveCallSheet.recommendedShellAndContain}"
+            clock?.canKneelOutImmediately == true -> "Victory Formation — Kneel Out"
+            !state.weHavePossession -> "Defense: ${state.defensiveCallSheet.recommendedShellAndContain}"
             fourth != null -> "${fourth.recommendedCall.label} (+${fourth.winProbDeltaPct}% Win Edge)"
-            else -> "PLAY CALL READY"
+            else -> "Play Call Ready"
         }
         val plainWhy = if (!state.weHavePossession) {
             "${state.defensiveCallSheet.cfbShellDisguiseCue} • ${state.defensiveCallSheet.maddenCoachingAdjustments}"
@@ -948,35 +852,27 @@ private fun LiveCoachInteractiveSection(
             )
         }
 
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SidelineCardElevated,
-            border = BorderStroke(1.5.dp, callColor.copy(alpha = 0.7f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        SportsCard {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "COACH'S CALL",
+                        text = "COACH RECOMMENDATION",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = callColor
+                        color = palette.teamAccent
                     )
                     TextButton(
                         onClick = { showEnvControls = !showEnvControls },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                        contentPadding = PaddingValues(0.dp)
                     ) {
                         Text(
                             text = "Kicker ${state.kickerKpw} KPW • Wind ${state.stadiumWindMph} mph",
                             style = MaterialTheme.typography.labelSmall,
-                            color = HudMutedText
+                            color = palette.textSecondary
                         )
                     }
                 }
@@ -984,12 +880,12 @@ private fun LiveCoachInteractiveSection(
                     text = headlineCall,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = if (fourth?.recommendedCall == FourthDownCall.GO_FOR_IT) palette.winGreen else palette.textPrimary
                 )
                 Text(
                     text = plainWhy,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = HudMutedText
+                    color = palette.textSecondary
                 )
 
                 Row(
@@ -999,16 +895,16 @@ private fun LiveCoachInteractiveSection(
                     twoPt?.let { tp ->
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = SidelineCard,
+                            color = palette.surfaceMuted,
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("After TD (PAT / 2-Pt)", style = MaterialTheme.typography.labelSmall, color = HudMutedText)
+                                Text("After TD", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                                 Text(
                                     text = if (tp.shouldGoForTwo) "Go For 2" else "Kick PAT (1 Pt)",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (tp.shouldGoForTwo) TacticalAmber else Color.White
+                                    color = palette.textPrimary
                                 )
                             }
                         }
@@ -1016,16 +912,16 @@ private fun LiveCoachInteractiveSection(
                     clock?.let { cp ->
                         Surface(
                             shape = RoundedCornerShape(10.dp),
-                            color = SidelineCard,
+                            color = palette.surfaceMuted,
                             modifier = Modifier.weight(1f)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
-                                Text("Clock Management", style = MaterialTheme.typography.labelSmall, color = HudMutedText)
+                                Text("Clock", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                                 Text(
                                     text = cp.directive,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
+                                    color = palette.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1048,26 +944,14 @@ private fun LiveCoachInteractiveSection(
             }
         }
 
-        // 4. Coverage Shell Tracker & 1-Tap Play Logger
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = SidelineCard,
-            border = BorderStroke(1.dp, SidelineCardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+        // Coverage Shell & Play Logger
+        SportsCard {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = if (state.weHavePossession) {
-                        "Opponent Coverage Seen & Counter Suggestion"
-                    } else {
-                        "Your Defensive Shell Call"
-                    },
+                    text = if (state.weHavePossession) "Coverage Seen & Play Log" else "Defensive Shell Call",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = palette.textPrimary
                 )
 
                 CoverageShell.entries.chunked(2).forEach { pair ->
@@ -1081,15 +965,15 @@ private fun LiveCoachInteractiveSection(
                                 onClick = { onSelectShell(shell) },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 50.dp),
+                                    .heightIn(min = 48.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = if (selected) accent.copy(alpha = 0.16f) else SidelineCardElevated,
-                                    contentColor = if (selected) Color.White else HudMutedText
+                                    containerColor = if (selected) palette.teamAccent.copy(alpha = 0.12f) else palette.surfaceMuted,
+                                    contentColor = if (selected) palette.teamAccent else palette.textPrimary
                                 ),
                                 border = BorderStroke(
                                     width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) accent else SidelineCardBorder
+                                    color = if (selected) palette.teamAccent else palette.hairline
                                 ),
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
                             ) {
@@ -1115,35 +999,36 @@ private fun LiveCoachInteractiveSection(
                 if (state.weHavePossession && topCounter != null) {
                     Surface(
                         shape = RoundedCornerShape(12.dp),
-                        color = SidelineCardElevated,
-                        border = BorderStroke(1.dp, CfbEmerald.copy(alpha = 0.45f)),
+                        color = palette.surfaceMuted,
+                        border = BorderStroke(1.dp, palette.hairline),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "Suggested Beater vs ${state.selectedShell.shortLabel} (${topCounter.posteriorWinRatePct}% Win)",
+                                text = "Suggested Beater vs ${state.selectedShell.shortLabel}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = CfbEmerald
+                                fontWeight = FontWeight.Bold,
+                                color = palette.winGreen
                             )
                             Text(
                                 text = "${topCounter.note.formationName} — ${topCounter.note.playName}",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = palette.textPrimary
                             )
                             Text(
                                 text = topCounter.note.primaryReadAndHotRoute,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = HudMutedText
+                                color = palette.textSecondary
                             )
                         }
                     }
                 }
 
-                SidelineTextField(
+                SportsTextField(
                     value = customPlayInput,
                     onValueChange = { customPlayInput = it },
-                    label = "Optional play name (e.g. Mesh Spot, Inside Zone)"
+                    label = "Optional play name"
                 )
 
                 Row(
@@ -1151,13 +1036,9 @@ private fun LiveCoachInteractiveSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "Quick Yards (auto-moves ball spot):",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HudMutedText
-                    )
+                    Text("Quick Yards:", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Auto-Spot", style = MaterialTheme.typography.labelSmall, color = HudMutedText)
+                        Text("Auto-move spot", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                         Switch(checked = state.autoAdvanceSpotOnPlayLog, onCheckedChange = { onToggleAutoAdvanceSpot() })
                     }
                 }
@@ -1175,8 +1056,8 @@ private fun LiveCoachInteractiveSection(
                             onClick = { stagedYards = if (picked) null else yds },
                             label = { Text(if (yds >= 0) "+${yds}y" else "${yds}y") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = accent.copy(alpha = 0.22f),
-                                selectedLabelColor = accent
+                                selectedContainerColor = palette.teamAccent.copy(alpha = 0.15f),
+                                selectedLabelColor = palette.teamAccent
                             )
                         )
                     }
@@ -1194,11 +1075,11 @@ private fun LiveCoachInteractiveSection(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp),
+                            .heightIn(min = 46.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = CfbEmerald,
-                            contentColor = Color.Black
+                            containerColor = palette.winGreen,
+                            contentColor = Color.White
                         )
                     ) {
                         Text("Play Worked", fontWeight = FontWeight.Bold)
@@ -1211,58 +1092,33 @@ private fun LiveCoachInteractiveSection(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .heightIn(min = 48.dp),
+                            .heightIn(min = 46.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = AlertCrimson,
+                            containerColor = palette.lossRed,
                             contentColor = Color.White
                         )
                     ) {
                         Text("Got Burned", fontWeight = FontWeight.Bold)
                     }
                 }
-            }
-        }
 
-        // 5. Recent Play Logs + Finish Game CTA
-        if (state.recentLogs.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = SidelineCard,
-                border = BorderStroke(1.dp, SidelineCardBorder),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = "Recent Snaps (${state.recentLogs.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    state.recentLogs.take(5).forEach { log ->
+                if (state.recentLogs.isNotEmpty()) {
+                    HorizontalDivider(color = palette.hairline)
+                    state.recentLogs.take(4).forEach { log ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${log.playConcept} (${if (log.yardsGained >= 0) "+${log.yardsGained}" else "${log.yardsGained}"} yds)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (log.outcomeTag == PlayOutcomeTag.WORKED) CfbEmerald else Color.White
-                                )
-                                Text(
-                                    text = "${log.down} & ${log.distance} • ${log.opponentShell.shortLabel}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = HudMutedText
-                                )
-                            }
+                            Text(
+                                text = "${log.playConcept} (${if (log.yardsGained >= 0) "+${log.yardsGained}" else "${log.yardsGained}"}y • ${log.down}&${log.distance})",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
                             TextButton(onClick = { onDeletePlayLog(log) }) {
-                                Text("Remove", style = MaterialTheme.typography.labelSmall, color = HudMutedText)
+                                Text("Remove", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                             }
                         }
                     }
@@ -1277,14 +1133,13 @@ private fun LiveCoachInteractiveSection(
                 .heightIn(min = 50.dp),
             shape = RoundedCornerShape(14.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = accent,
-                contentColor = Color.Black
+                containerColor = palette.teamAccent,
+                contentColor = palette.onTeamAccent
             )
         ) {
             Text(
-                text = "Finish Game & Save to Season Schedule (${session.myScore}-${session.oppScore})",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.ExtraBold
+                text = "Finish Game & Save Score (${session.myScore}–${session.oppScore})",
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -1295,22 +1150,22 @@ private fun ScoreControlBox(
     teamName: String,
     score: Int,
     timeouts: Int,
-    accent: Color,
     onAddTd: () -> Unit,
     onAddFg: () -> Unit,
     onMinusOne: () -> Unit,
     onStepTimeout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSportsPalette.current
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = SidelineCardElevated,
-        border = BorderStroke(1.dp, SidelineCardBorder),
+        color = palette.surfaceMuted,
+        border = BorderStroke(1.dp, palette.hairline),
         modifier = modifier
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1320,7 +1175,8 @@ private fun ScoreControlBox(
                 Text(
                     text = teamName,
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -1328,7 +1184,7 @@ private fun ScoreControlBox(
                 Text(
                     text = "$timeouts TO",
                     style = MaterialTheme.typography.labelSmall,
-                    color = accent,
+                    color = palette.teamAccent,
                     modifier = Modifier.clickable { onStepTimeout() }
                 )
             }
@@ -1336,12 +1192,9 @@ private fun ScoreControlBox(
                 text = "$score",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color.White
+                color = palette.textPrimary
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 QuickActionPill("+7", onClick = onAddTd, modifier = Modifier.weight(1f))
                 QuickActionPill("+3", onClick = onAddFg, modifier = Modifier.weight(1f))
                 QuickActionPill("-1", onClick = onMinusOne, modifier = Modifier.weight(1f))
@@ -1356,20 +1209,20 @@ private fun QuickActionPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSportsPalette.current
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = SidelineCardElevated,
-        border = BorderStroke(1.dp, SidelineCardBorder),
-        modifier = modifier
-            .heightIn(min = 38.dp)
-            .clickable { onClick() }
+        onClick = onClick,
+        shape = RoundedCornerShape(9.dp),
+        color = palette.surface,
+        border = BorderStroke(1.dp, palette.hairline),
+        modifier = modifier.heightIn(min = 36.dp)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = palette.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1378,22 +1231,23 @@ private fun QuickActionPill(
 }
 
 @Composable
-private fun ScheduleMetricTile(
+private fun ScheduleMetricBox(
     label: String,
     value: String,
     valueColor: Color,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSportsPalette.current
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = SidelineCardElevated,
+        color = palette.surfaceMuted,
         modifier = modifier
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(text = label, style = MaterialTheme.typography.labelSmall, color = HudMutedText)
+            Text(text = label, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleMedium,
@@ -1405,108 +1259,103 @@ private fun ScheduleMetricTile(
 }
 
 @Composable
-private fun CompletedGameRecapCard(
-    teamName: String,
+private fun AppleSportsGameResultCard(
+    activeGame: com.sidelineiq.app.core.model.GameTitle,
     game: GameSessionEntity
 ) {
+    val palette = LocalSportsPalette.current
+    val oppPreset = TeamCatalog.resolveTeam(game.opponentName, activeGame)
     val won = game.myScore > game.oppScore
     val lost = game.myScore < game.oppScore
     val badgeColor = when {
-        won -> CfbEmerald
-        lost -> AlertCrimson
-        else -> TacticalAmber
+        won -> palette.winGreen
+        lost -> palette.lossRed
+        else -> palette.goldStar
     }
     val letter = when {
         won -> "W"
         lost -> "L"
         else -> "T"
     }
-    val recapParts = game.completedRecapHeadline
-        .split("|")
-        .map { it.trim() }
-        .filter { it.isNotBlank() }
+    val cleanNote = game.completedRecapHeadline
+        .substringAfter("|", "")
+        .trim()
 
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = SidelineCard,
-        border = BorderStroke(1.dp, SidelineCardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.Top
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = badgeColor.copy(alpha = 0.18f),
-                border = BorderStroke(1.dp, badgeColor),
-                modifier = Modifier.size(40.dp)
+    SportsCard(contentPadding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(contentAlignment = Alignment.Center) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
-                        text = letter,
-                        style = MaterialTheme.typography.titleMedium,
+                        text = "WK ${game.sessionWeekNumber}",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textSecondary
+                    )
+                    TeamCrestBadge(teamPreset = oppPreset, size = 38.dp)
+                    Column {
+                        Text(
+                            text = oppPreset.fullDisplayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (oppPreset.conferenceOrDivision.isNotBlank()) {
+                            Text(
+                                text = oppPreset.conferenceOrDivision,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = badgeColor.copy(alpha = 0.13f)
+                ) {
+                    Text(
+                        text = "$letter ${game.myScore}–${game.oppScore}",
+                        style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.ExtraBold,
-                        color = badgeColor
+                        color = badgeColor,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Week ${game.sessionWeekNumber} • vs ${game.opponentName}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "$teamName ${game.myScore} - ${game.oppScore}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = badgeColor
-                    )
-                }
-                recapParts.forEach { bullet ->
-                    Text(
-                        text = "• $bullet",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = HudMutedText
-                    )
-                }
+
+            if (cleanNote.isNotBlank()) {
+                Text(
+                    text = cleanNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PlaybookNoteCleanCard(
+private fun PlaybookCleanCard(
     note: PlaybookCounterNoteEntity,
     onToggleStar: () -> Unit,
     onDelete: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = SidelineCard,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (note.isStarredBreadAndButter) TacticalAmber.copy(alpha = 0.6f) else SidelineCardBorder
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+    val palette = LocalSportsPalette.current
+    val slotLabel = AudibleSlot.entries.firstOrNull { it.name == note.audibleSlotTag }?.shortPill
+        ?: note.audibleSlotTag
+
+    SportsCard(contentPadding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1517,40 +1366,31 @@ private fun PlaybookNoteCleanCard(
                         text = "${note.formationName} — ${note.playName}",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = palette.textPrimary
                     )
-                    val slotLabel = AudibleSlot.entries.firstOrNull { it.name == note.audibleSlotTag }?.shortPill
-                        ?: note.audibleSlotTag
                     Text(
-                        text = "Beats ${note.targetShell.shortLabel} • ${note.preferredFieldZone.label} • Audible: $slotLabel",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
+                        text = "Beats ${note.targetShell.shortLabel} • ${note.preferredFieldZone.label} • $slotLabel",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.teamAccent
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onToggleStar) {
                         Text(
-                            text = if (note.isStarredBreadAndButter) "★ Favorite" else "☆ Star",
-                            color = if (note.isStarredBreadAndButter) TacticalAmber else HudMutedText
+                            text = if (note.isStarredBreadAndButter) "★" else "☆",
+                            color = if (note.isStarredBreadAndButter) palette.goldStar else palette.textSecondary
                         )
                     }
                     TextButton(onClick = onDelete) {
-                        Text("Delete", style = MaterialTheme.typography.labelSmall, color = HudMutedText)
+                        Text("Delete", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                     }
                 }
             }
             if (note.primaryReadAndHotRoute.isNotBlank()) {
                 Text(
-                    text = "Read: ${note.primaryReadAndHotRoute}",
+                    text = note.primaryReadAndHotRoute,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White
-                )
-            }
-            if (note.hotRouteShorthand.isNotBlank()) {
-                Text(
-                    text = "Hot Routes: ${note.hotRouteShorthand}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = HudMutedText
+                    color = palette.textSecondary
                 )
             }
         }
@@ -1562,51 +1402,36 @@ private fun InlineStartLiveGameCard(
     defaultTeamName: String,
     onStart: (teamName: String, opponentName: String, quarter: Int, clockMinutes: Int) -> Unit
 ) {
+    val palette = LocalSportsPalette.current
     var team by rememberSaveable { mutableStateOf(defaultTeamName) }
     var opponent by rememberSaveable { mutableStateOf("") }
     var quarterText by rememberSaveable { mutableStateOf("1") }
     var minsText by rememberSaveable { mutableStateOf("6") }
 
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = SidelineCard,
-        border = BorderStroke(1.dp, SidelineCardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
+    SportsCard {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
                 text = "Start Live Game Session",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = palette.textPrimary
             )
-            SidelineTextField(
-                value = team,
-                onValueChange = { team = it },
-                label = "Your Team Name"
-            )
-            SidelineTextField(
-                value = opponent,
-                onValueChange = { opponent = it },
-                label = "Opponent Team Name"
-            )
+            SportsTextField(value = team, onValueChange = { team = it }, label = "Your Team")
+            SportsTextField(value = opponent, onValueChange = { opponent = it }, label = "Opponent Team")
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SidelineTextField(
+                SportsTextField(
                     value = quarterText,
                     onValueChange = { quarterText = it },
-                    label = "Quarter (1-4)",
-                    modifier = Modifier.weight(1f),
-                    isNumeric = true
+                    label = "Quarter",
+                    isNumeric = true,
+                    modifier = Modifier.weight(1f)
                 )
-                SidelineTextField(
+                SportsTextField(
                     value = minsText,
                     onValueChange = { minsText = it },
-                    label = "Quarter Length (Min)",
-                    modifier = Modifier.weight(1f),
-                    isNumeric = true
+                    label = "Minutes",
+                    isNumeric = true,
+                    modifier = Modifier.weight(1f)
                 )
             }
             Button(
@@ -1623,33 +1448,42 @@ private fun InlineStartLiveGameCard(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.Black
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
                 )
             ) {
-                Text("Kick Off Live Coach", fontWeight = FontWeight.ExtraBold)
+                Text("Start Live Coach", fontWeight = FontWeight.Bold)
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun QuickLogCompletedGameSheet(
+    activeGame: com.sidelineiq.app.core.model.GameTitle,
+    myTeamName: String,
+    currentConference: String,
     defaultOpponent: String,
     weekNumber: Int,
     onDismiss: () -> Unit,
     onSave: (String, Int, Int, String) -> Unit
 ) {
+    val palette = LocalSportsPalette.current
     var opponent by rememberSaveable { mutableStateOf(defaultOpponent) }
     var myScore by rememberSaveable { mutableStateOf("") }
     var oppScore by rememberSaveable { mutableStateOf("") }
     var recapNote by rememberSaveable { mutableStateOf("") }
 
+    val quickOpps = remember(activeGame, currentConference, myTeamName) {
+        val all = TeamCatalog.teamsForGame(activeGame).filter { !it.name.equals(myTeamName, ignoreCase = true) }
+        val sameConf = all.filter { it.conferenceOrDivision.equals(currentConference, ignoreCase = true) }
+        (sameConf + all).distinctBy { it.name }.take(12)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SidelineCard
+        containerColor = palette.surface
     ) {
         Column(
             modifier = Modifier
@@ -1658,36 +1492,48 @@ private fun QuickLogCompletedGameSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Log Week $weekNumber Final Score",
+                text = "Log Week $weekNumber Result",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = palette.textPrimary
             )
-            SidelineTextField(
-                value = opponent,
-                onValueChange = { opponent = it },
-                label = "Opponent Team"
-            )
+            SportsTextField(value = opponent, onValueChange = { opponent = it }, label = "Opponent Team")
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                quickOpps.forEach { opp ->
+                    FilterChip(
+                        selected = opponent.equals(opp.name, ignoreCase = true),
+                        onClick = { opponent = opp.name },
+                        label = { Text(opp.name) }
+                    )
+                }
+            }
+
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SidelineTextField(
+                SportsTextField(
                     value = myScore,
                     onValueChange = { myScore = it },
-                    label = "My Score",
-                    modifier = Modifier.weight(1f),
-                    isNumeric = true
+                    label = "$myTeamName Score",
+                    isNumeric = true,
+                    modifier = Modifier.weight(1f)
                 )
-                SidelineTextField(
+                SportsTextField(
                     value = oppScore,
                     onValueChange = { oppScore = it },
                     label = "Opponent Score",
-                    modifier = Modifier.weight(1f),
-                    isNumeric = true
+                    isNumeric = true,
+                    modifier = Modifier.weight(1f)
                 )
             }
-            SidelineTextField(
+            SportsTextField(
                 value = recapNote,
                 onValueChange = { recapNote = it },
-                label = "Optional highlight or storyline note"
+                label = "Optional highlight or recap note"
             )
             Button(
                 onClick = {
@@ -1703,69 +1549,58 @@ private fun QuickLogCompletedGameSheet(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.Black
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
                 )
             ) {
                 Text("Save Final Score & Advance Week", fontWeight = FontWeight.Bold)
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StartLiveMatchupSheet(
     currentTeamName: String,
-    currentSeasonYear: Int,
-    currentWeek: Int,
-    currentConf: String,
-    currentOffPb: String,
-    currentDefPb: String,
-    currentLogo: String?,
     onDismiss: () -> Unit,
     onStart: (String, String, Int, Int) -> Unit
 ) {
+    val palette = LocalSportsPalette.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = OledTrueBlack
+        containerColor = palette.canvas
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
         ) {
-            InlineStartLiveGameCard(
-                defaultTeamName = currentTeamName,
-                onStart = onStart
-            )
-            Spacer(modifier = Modifier.height(18.dp))
+            InlineStartLiveGameCard(defaultTeamName = currentTeamName, onStart = onStart)
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddPlaybookCounterSheet(
     defaultShell: CoverageShell,
     onDismiss: () -> Unit,
     onSave: (CoverageShell, FieldZone, String, String, String, AudibleSlot, String, Boolean) -> Unit
 ) {
+    val palette = LocalSportsPalette.current
     var formation by rememberSaveable { mutableStateOf("") }
     var playName by rememberSaveable { mutableStateOf("") }
     var readNote by rememberSaveable { mutableStateOf("") }
     var hotRoutes by rememberSaveable { mutableStateOf("") }
     var selectedShell by rememberSaveable { mutableStateOf(defaultShell) }
-    var selectedZone by rememberSaveable { mutableStateOf(FieldZone.OPEN_FIELD) }
     var selectedSlot by rememberSaveable { mutableStateOf(AudibleSlot.SQUARE_X) }
-    var starred by rememberSaveable { mutableStateOf(true) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SidelineCard
+        containerColor = palette.surface
     ) {
         Column(
             modifier = Modifier
@@ -1778,14 +1613,14 @@ private fun AddPlaybookCounterSheet(
                 text = "Add Playbook Concept",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = palette.textPrimary
             )
-            SidelineTextField(value = formation, onValueChange = { formation = it }, label = "Formation (e.g. Gun Trips TE)")
-            SidelineTextField(value = playName, onValueChange = { playName = it }, label = "Play Name (e.g. PA Crossers)")
-            SidelineTextField(value = readNote, onValueChange = { readNote = it }, label = "Primary Read (e.g. Crosser -> Flat)")
-            SidelineTextField(value = hotRoutes, onValueChange = { hotRoutes = it }, label = "Optional Hot Routes (e.g. TE Streak)")
+            SportsTextField(value = formation, onValueChange = { formation = it }, label = "Formation (e.g. Gun Trips TE)")
+            SportsTextField(value = playName, onValueChange = { playName = it }, label = "Play Name (e.g. PA Crossers)")
+            SportsTextField(value = readNote, onValueChange = { readNote = it }, label = "Primary Read")
+            SportsTextField(value = hotRoutes, onValueChange = { hotRoutes = it }, label = "Optional Hot Routes")
 
-            Text("Target Coverage Shell", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
+            Text("Beats Coverage", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1799,7 +1634,6 @@ private fun AddPlaybookCounterSheet(
                 }
             }
 
-            Text("Audible Button Slot", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1818,13 +1652,13 @@ private fun AddPlaybookCounterSheet(
                     if (playName.isNotBlank()) {
                         onSave(
                             selectedShell,
-                            selectedZone,
-                            formation.trim().ifBlank { "Custom Formation" },
+                            FieldZone.OPEN_FIELD,
+                            formation.trim().ifBlank { "Custom" },
                             playName.trim(),
                             readNote.trim(),
                             selectedSlot,
                             hotRoutes.trim(),
-                            starred
+                            true
                         )
                     }
                 },
@@ -1833,29 +1667,28 @@ private fun AddPlaybookCounterSheet(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.Black
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
                 )
             ) {
-                Text("Save to Playbook", fontWeight = FontWeight.Bold)
+                Text("Save Play", fontWeight = FontWeight.Bold)
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ImportPlaybookJsonSheet(
     onDismiss: () -> Unit,
     onImport: (String) -> Unit
 ) {
+    val palette = LocalSportsPalette.current
     var rawJson by rememberSaveable { mutableStateOf("") }
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SidelineCard
+        containerColor = palette.surface
     ) {
         Column(
             modifier = Modifier
@@ -1864,16 +1697,12 @@ private fun ImportPlaybookJsonSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Import Playbook JSON Pack",
+                text = "Import Playbook JSON",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = palette.textPrimary
             )
-            SidelineTextField(
-                value = rawJson,
-                onValueChange = { rawJson = it },
-                label = "Paste Playbook JSON Pack"
-            )
+            SportsTextField(value = rawJson, onValueChange = { rawJson = it }, label = "Paste Playbook JSON")
             Button(
                 onClick = { if (rawJson.isNotBlank()) onImport(rawJson.trim()) },
                 modifier = Modifier
@@ -1881,13 +1710,13 @@ private fun ImportPlaybookJsonSheet(
                     .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = Color.Black
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
                 )
             ) {
                 Text("Import Plays", fontWeight = FontWeight.Bold)
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }

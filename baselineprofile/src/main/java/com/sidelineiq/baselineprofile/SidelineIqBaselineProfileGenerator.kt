@@ -35,18 +35,18 @@ class SidelineIqBaselineProfileGenerator {
             pressHome()
             startActivityAndWait()
 
-            // Exercise 5-Tab Full-Screen Dynasty Dashboard navigation across CFB 27 & Madden 27
-            device.wait(Until.hasObject(By.textContains("CFB 27")), 3_000)
+            // Exercise 5-Tab Apple Sports Dynasty Hub navigation
+            device.wait(Until.hasObject(By.textContains("Hub")), 3_000)
+            device.findObject(By.textContains("Schedule"))?.click()
+            device.waitForIdle()
+
             device.findObject(By.textContains("Roster"))?.click()
             device.waitForIdle()
 
-            device.findObject(By.textContains("Madden 27"))?.click()
+            device.findObject(By.textContains("Career"))?.click()
             device.waitForIdle()
 
-            device.findObject(By.textContains("Games"))?.click()
-            device.waitForIdle()
-
-            device.findObject(By.textContains("Home"))?.click()
+            device.findObject(By.textContains("Hub"))?.click()
             device.waitForIdle()
         }
     }

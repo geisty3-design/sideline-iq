@@ -16,12 +16,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.compose.NavHost
@@ -34,8 +38,8 @@ import com.sidelineiq.app.core.designsystem.SidelineErgonomicsConfig
 import com.sidelineiq.app.core.designsystem.SidelineIqTheme
 import com.sidelineiq.app.core.designsystem.rememberIsTheaterDarkRoom
 import com.sidelineiq.app.core.designsystem.rememberLtpoFramePacingController
-import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.model.TeamCatalog
 import com.sidelineiq.app.core.navigation.CareerVaultRoute
 import com.sidelineiq.app.core.navigation.DashboardHomeRoute
 import com.sidelineiq.app.core.navigation.GamesAndCoachRoute
@@ -49,6 +53,7 @@ import com.sidelineiq.app.feature.gameday.GameDayViewModel
 import com.sidelineiq.app.feature.gameday.GamesAndCoachScreen
 import com.sidelineiq.app.feature.gameday.LiveCoachPullUpBottomSheet
 import com.sidelineiq.app.feature.home.DashboardHomeScreen
+import com.sidelineiq.app.feature.home.TeamAndSavePickerSheet
 import com.sidelineiq.app.feature.madden27.MaddenFranchiseViewModel
 import com.sidelineiq.app.feature.roster.TeamRosterHubScreen
 import com.sidelineiq.app.feature.scouting.ScoutingAndTradesScreen
@@ -64,8 +69,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         super.onCreate(savedInstanceState)
 
@@ -88,6 +93,7 @@ fun SidelineIqRootApp(
     onReportFullyDrawnReady: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val navController = rememberNavController()
 
@@ -104,6 +110,12 @@ fun SidelineIqRootApp(
     val activeGame by container.prefsRepository.activeGameFlow.collectAsStateWithLifecycle(
         initialValue = GameTitle.CFB_27
     )
+    val isLightTheme by container.prefsRepository.lightSportsThemeFlow.collectAsStateWithLifecycle(
+        initialValue = true
+    )
+    val customTeamColorHex by container.prefsRepository.customTeamColorHexFlow.collectAsStateWithLifecycle(
+        initialValue = 0L
+    )
     val leftHandedGrip by container.prefsRepository.leftHandedGripFlow.collectAsStateWithLifecycle(
         initialValue = false
     )
@@ -117,7 +129,14 @@ fun SidelineIqRootApp(
         initialValue = true
     )
     val isTheaterDarkRoom by rememberIsTheaterDarkRoom(enabled = autoTheaterDimming)
-    val memoryHealth by BitmapLifecycleGuard.health.collectAsStateWithLifecycle()
+
+    // Keep Android status bar and gesture bar icons crisp in both Clean Light and Midnight Dark modes
+    SideEffect {
+        val window = (context as? Activity)?.window ?: return@SideEffect
+        val insetsController = WindowCompat.getInsetsController(window, view)
+        insetsController.isAppearanceLightStatusBars = isLightTheme
+        insetsController.isAppearanceLightNavigationBars = isLightTheme
+    }
 
     val gameDayVm: GameDayViewModel = viewModel(
         factory = GameDayViewModel.factory(
@@ -162,11 +181,12 @@ fun SidelineIqRootApp(
     val waveState by waveUpdaterVm.uiState.collectAsStateWithLifecycle()
 
     val victoryPulseActive = gameDayState.clockBurnPlan?.canKneelOutImmediately == true
-    val (ltpoTelemetry, notifyThumbTouch) = rememberLtpoFramePacingController(
+    val (_, notifyThumbTouch) = rememberLtpoFramePacingController(
         adaptiveEnabled = ltpoAdaptive120Hz,
         hasContinuousAlertPulse = victoryPulseActive
     )
 
+    var showTeamPickerSheet by rememberSaveable { mutableStateOf(false) }
     var showTvOcrSheet by rememberSaveable { mutableStateOf(false) }
     var showWaveUpdaterSheet by rememberSaveable { mutableStateOf(false) }
     var showLiveCoachSheet by rememberSaveable { mutableStateOf(false) }
@@ -182,7 +202,7 @@ fun SidelineIqRootApp(
             scope.launch {
                 container.backupManager.exportToDocumentUri(uri)
                     .onSuccess { count ->
-                        backupStatusBanner = "Exported full JSON backup ($count total records)."
+                        backupStatusBanner = "Exported full backup ($count total records)."
                     }
                     .onFailure { err ->
                         backupStatusBanner = "Backup export failed: ${err.message}"
@@ -199,7 +219,7 @@ fun SidelineIqRootApp(
             scope.launch {
                 container.backupManager.restoreFromDocumentUri(uri)
                     .onSuccess { count ->
-                        backupStatusBanner = "Restored full JSON backup ($count records loaded)."
+                        backupStatusBanner = "Restored backup ($count records loaded)."
                     }
                     .onFailure { err ->
                         backupStatusBanner = "Backup restore failed: ${err.message}"
@@ -217,7 +237,7 @@ fun SidelineIqRootApp(
             scope.launch {
                 container.backupManager.writeRawCsvToDocumentUri(uri, csvText)
                     .onSuccess {
-                        careerVm.postBanner("Exported '${careerState.activeGrid.sheetTitle}' (.csv) for Google Sheets / Excel!")
+                        careerVm.postBanner("Exported '${careerState.activeGrid.sheetTitle}' (.csv).")
                     }
                     .onFailure { err ->
                         careerVm.postBanner("CSV export failed: ${err.message}")
@@ -252,14 +272,22 @@ fun SidelineIqRootApp(
 
     val hasUpdateReady = waveState.stage == OtaStage.READY_TO_INSTALL ||
         waveState.stage == OtaStage.UPDATE_AVAILABLE
-    val versionPillLabel = "v1.${waveState.installedWave}"
+
+    val program = gameDayState.program
+    val hasConfiguredTeam = program != null &&
+        program.teamName.isNotBlank() &&
+        !program.teamName.equals("My Team", ignoreCase = true)
+
+    val teamPreset = remember(program?.teamName, activeGame, customTeamColorHex) {
+        TeamCatalog.resolveTeam(program?.teamName, activeGame, customTeamColorHex)
+    }
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRouteName = backStackEntry?.destination?.route.orEmpty()
     val activeTab = when {
+        currentRouteName.contains("GamesAndCoachRoute") -> DynastyNavTab.GAMES
         currentRouteName.contains("TeamRosterRoute") -> DynastyNavTab.ROSTER
         currentRouteName.contains("ScoutingHubRoute") -> DynastyNavTab.SCOUTING
-        currentRouteName.contains("GamesAndCoachRoute") -> DynastyNavTab.GAMES
         currentRouteName.contains("CareerVaultRoute") -> DynastyNavTab.VAULT
         else -> DynastyNavTab.HOME
     }
@@ -272,6 +300,13 @@ fun SidelineIqRootApp(
                     launchSingleTop = true
                 }
             }
+            DynastyNavTab.GAMES -> {
+                navController.navigate(GamesAndCoachRoute) {
+                    popUpTo<DashboardHomeRoute> { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+            }
             DynastyNavTab.ROSTER -> {
                 navController.navigate(TeamRosterRoute) {
                     popUpTo<DashboardHomeRoute> { saveState = true }
@@ -281,13 +316,6 @@ fun SidelineIqRootApp(
             }
             DynastyNavTab.SCOUTING -> {
                 navController.navigate(ScoutingHubRoute) {
-                    popUpTo<DashboardHomeRoute> { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            }
-            DynastyNavTab.GAMES -> {
-                navController.navigate(GamesAndCoachRoute) {
                     popUpTo<DashboardHomeRoute> { saveState = true }
                     launchSingleTop = true
                     restoreState = true
@@ -309,16 +337,29 @@ fun SidelineIqRootApp(
         theaterDimmed = isTheaterDarkRoom
     )
 
-    SidelineIqTheme(activeGame = activeGame, ergonomics = ergonomics) {
+    SidelineIqTheme(
+        activeGame = activeGame,
+        teamPreset = teamPreset,
+        isLightTheme = isLightTheme,
+        ergonomics = ergonomics
+    ) {
         DynastyAppScaffold(
             activeGame = activeGame,
             activeTab = activeTab,
-            onToggleGame = { nextGame -> scope.launch { container.prefsRepository.setActiveGame(nextGame) } },
+            teamPreset = teamPreset,
+            teamLogoPath = program?.teamLogoPath.orEmpty(),
+            seasonYear = program?.seasonYear,
+            hasConfiguredTeam = hasConfiguredTeam,
+            isLightTheme = isLightTheme,
+            onOpenSaveSwitcher = { showTeamPickerSheet = true },
+            onToggleLightTheme = {
+                scope.launch { container.prefsRepository.setLightSportsTheme(!isLightTheme) }
+            },
+            onOpenLiveCoach = { showLiveCoachSheet = true },
             onSelectTab = ::navigateToTab,
             onOpenTvOcr = { showTvOcrSheet = true },
             hasWaveUpdateReady = hasUpdateReady,
-            installedWaveLabel = versionPillLabel,
-            onOpenWaveUpdater = { showWaveUpdaterSheet = true },
+            onOpenSettingsAndUpdates = { showWaveUpdaterSheet = true },
             onThumbTouchActivity = notifyThumbTouch
         ) { innerPadding ->
             NavHost(
@@ -329,11 +370,34 @@ fun SidelineIqRootApp(
                     DashboardHomeScreen(
                         contentPadding = innerPadding,
                         activeGame = activeGame,
+                        teamPreset = teamPreset,
                         gameDayState = gameDayState,
                         cfbState = cfbState,
                         maddenState = maddenState,
                         careerState = careerState,
-                        onSaveTeamProfile = gameDayVm::saveTeamProfileOnly,
+                        onOpenTeamPicker = { showTeamPickerSheet = true },
+                        onSaveTeamLogo = { path ->
+                            gameDayVm.saveTeamProfileOnly(
+                                teamName = program?.teamName ?: teamPreset.name,
+                                conferenceOrDiv = program?.conferenceOrDivision ?: teamPreset.conferenceOrDivision,
+                                seasonYear = program?.seasonYear ?: 2027,
+                                weekNumber = program?.weekNumber ?: 1,
+                                offensivePlaybook = program?.offensivePlaybook.orEmpty(),
+                                defensivePlaybook = program?.defensivePlaybook.orEmpty(),
+                                teamLogoPath = path
+                            )
+                        },
+                        onAdvanceWeekOrEditSeason = { yr, wk ->
+                            gameDayVm.saveTeamProfileOnly(
+                                teamName = program?.teamName ?: teamPreset.name,
+                                conferenceOrDiv = program?.conferenceOrDivision ?: teamPreset.conferenceOrDivision,
+                                seasonYear = yr,
+                                weekNumber = wk,
+                                offensivePlaybook = program?.offensivePlaybook.orEmpty(),
+                                defensivePlaybook = program?.defensivePlaybook.orEmpty(),
+                                teamLogoPath = program?.teamLogoPath
+                            )
+                        },
                         onQuickLogGameScore = gameDayVm::quickLogCompletedGame,
                         onOpenLiveCoach = { showLiveCoachSheet = true },
                         onNavigateToTab = ::navigateToTab
@@ -344,15 +408,19 @@ fun SidelineIqRootApp(
                     TeamRosterHubScreen(
                         contentPadding = innerPadding,
                         activeGame = activeGame,
+                        seasonYear = program?.seasonYear ?: 2027,
                         cfbState = cfbState,
                         maddenState = maddenState,
+                        careerState = careerState,
                         onSaveMaddenBaseCap = maddenVm::saveBaseCapSpace,
                         onAddMaddenContract = maddenVm::addContract,
                         onSelectMaddenCapMove = maddenVm::selectCapMove,
                         onDeleteMaddenContract = maddenVm::deleteContract,
                         onAddCfbNilPlayer = cfbVm::addNilPlayer,
                         onStepCfbNilOffer = cfbVm::stepNilOffer,
-                        onDeleteCfbNilPlayer = cfbVm::deleteNilPlayer
+                        onDeleteCfbNilPlayer = cfbVm::deleteNilPlayer,
+                        onSavePlayerStatLine = careerVm::savePlayerStatLine,
+                        onDeletePlayerStatLine = careerVm::deletePlayerStatLine
                     )
                 }
 
@@ -452,7 +520,7 @@ fun SidelineIqRootApp(
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             clipboard?.setPrimaryClip(ClipData.newPlainText("Sideline IQ Sheet TSV", tsv))
                             careerVm.postBanner(
-                                "Copied ${careerState.activeGrid.rows.size} TSV rows to clipboard — paste into Google Sheets ${if (includeHeaders) "A1" else "A2"}!"
+                                "Copied ${careerState.activeGrid.rows.size} rows — paste directly into Google Sheets!"
                             )
                         },
                         onOpenGoogleSheet = { sheetUrl ->
@@ -469,6 +537,16 @@ fun SidelineIqRootApp(
                     )
                 }
             }
+        }
+
+        if (showTeamPickerSheet) {
+            TeamAndSavePickerSheet(
+                activeGame = activeGame,
+                savedCampaigns = careerState.campaigns,
+                onDismiss = { showTeamPickerSheet = false },
+                onActivateExistingSave = careerVm::activateCampaignOnSideline,
+                onSelectTeamAndLaunchSave = careerVm::launchOrSwitchTeamSave
+            )
         }
 
         if (showLiveCoachSheet) {
@@ -551,24 +629,13 @@ fun SidelineIqRootApp(
         if (showWaveUpdaterSheet) {
             WaveUpdateBottomSheet(
                 state = waveState,
-                leftHandedGrip = leftHandedGrip,
-                rapidSnap64Dp = rapidSnap64Dp,
-                autoTheaterDimming = autoTheaterDimming,
-                ltpoAdaptive120Hz = ltpoAdaptive120Hz,
-                ltpoModeBadge = ltpoTelemetry.modeBadge,
-                memoryHealth = memoryHealth,
+                isLightTheme = isLightTheme,
                 backupStatusBanner = backupStatusBanner,
                 onDismiss = { showWaveUpdaterSheet = false },
-                onToggleAutoUpdate = waveUpdaterVm::setAutoUpdateEnabled,
-                onToggleLeftHandedGrip = { scope.launch { container.prefsRepository.setLeftHandedGrip(it) } },
-                onToggleRapidSnap64Dp = { scope.launch { container.prefsRepository.setRapidSnap64DpMode(it) } },
-                onToggleAutoTheaterDimming = { scope.launch { container.prefsRepository.setAutoTheaterDimming(it) } },
-                onToggleLtpoAdaptive120Hz = { scope.launch { container.prefsRepository.setLtpoAdaptive120Hz(it) } },
-                onRunMultitaskingCertification = {
-                    scope.launch(Dispatchers.IO) {
-                        BitmapLifecycleGuard.certifyFourAppMultitaskingBudget(cacheDir = context.cacheDir)
-                    }
+                onSelectLightTheme = { light ->
+                    scope.launch { container.prefsRepository.setLightSportsTheme(light) }
                 },
+                onToggleAutoUpdate = waveUpdaterVm::setAutoUpdateEnabled,
                 onExportJsonBackup = {
                     exportBackupLauncher.launch(SidelineDatabaseBackupManager.buildCreateBackupDocumentIntent())
                 },
@@ -579,8 +646,9 @@ fun SidelineIqRootApp(
                     scope.launch(Dispatchers.IO) {
                         container.database.clearAllTables()
                         container.prefsRepository.setMaddenBaseCapMillions(0.0)
+                        container.prefsRepository.setCustomTeamColorHex(0L)
                     }
-                    backupStatusBanner = "Local Room DB wiped to a clean slate."
+                    backupStatusBanner = "All local data cleared."
                     showWaveUpdaterSheet = false
                 },
                 onCheckNow = { waveUpdaterVm.checkForWaveUpdate(autoDownloadIfNewer = false) },

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,15 +20,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CameraAlt
-import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PersonSearch
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsFootball
-import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.material.icons.filled.TableChart
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -49,173 +53,184 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sidelineiq.app.core.model.GameTitle
+import com.sidelineiq.app.core.model.SportsTeamPreset
 
 enum class DynastyNavTab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Default.Dashboard),
+    HOME("Hub", Icons.Default.Home),
+    GAMES("Schedule", Icons.Default.CalendarMonth),
     ROSTER("Roster", Icons.Default.Groups),
     SCOUTING("Scouting", Icons.Default.PersonSearch),
-    GAMES("Games", Icons.Default.SportsFootball),
-    VAULT("Vault", Icons.Default.TableChart)
+    VAULT("Career", Icons.Default.EmojiEvents)
 }
 
 /**
- * Full-Screen Modern Dynasty Dashboard Shell (replaces the cramped 40%/60% split screen!).
- * - Clean Top Bar with CFB 27 / Madden 27 Universe Pill Switcher, Scan TV action, and subtle Update pill.
- * - 100% full-height spacious scrollable content canvas.
- * - Sleek 5-Tab Bottom Navigation Bar (`Home`, `Roster`, `Scouting`, `Games`, `Vault`).
+ * Clean Apple Sports / ESPN / Sleeper App Shell:
+ * - Top Bar: Active Team / Save Switcher Pill on the left; 1-tap Light/Dark toggle, optional Live Coach,
+ *   TV Camera Scan, and Settings/Update icon on the right (zero technical jargon!).
+ * - 5 Clean Bottom Tabs: Hub, Schedule, Roster, Recruiting/Draft, Career.
  */
 @Composable
 fun DynastyAppScaffold(
     activeGame: GameTitle,
     activeTab: DynastyNavTab,
-    onToggleGame: (GameTitle) -> Unit,
+    teamPreset: SportsTeamPreset,
+    teamLogoPath: String,
+    seasonYear: Int?,
+    hasConfiguredTeam: Boolean,
+    isLightTheme: Boolean,
+    onOpenSaveSwitcher: () -> Unit,
+    onToggleLightTheme: () -> Unit,
+    onOpenLiveCoach: () -> Unit,
     onSelectTab: (DynastyNavTab) -> Unit,
     onOpenTvOcr: () -> Unit,
     hasWaveUpdateReady: Boolean,
-    installedWaveLabel: String,
-    onOpenWaveUpdater: () -> Unit,
+    onOpenSettingsAndUpdates: () -> Unit,
     onThumbTouchActivity: () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val palette = LocalSportsPalette.current
 
     Scaffold(
         modifier = Modifier
             .fillMaxSize()
             .ltpoThumbContactSensor(onThumbTouch = onThumbTouchActivity),
-        containerColor = OledTrueBlack,
+        containerColor = palette.canvas,
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SidelineSurface)
+                    .background(palette.surface)
                     .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Clean Segmented Game Switcher (CFB 27 | Madden 27)
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(OledTrueBlack)
-                            .border(1.dp, SidelineCardBorder, RoundedCornerShape(12.dp))
-                            .padding(3.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    // Left: Active Dynasty / Franchise Switcher Pill
+                    Surface(
+                        onClick = onOpenSaveSwitcher,
+                        shape = RoundedCornerShape(14.dp),
+                        color = palette.surfaceMuted,
+                        border = BorderStroke(1.dp, palette.hairline),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        GameTitle.entries.forEach { game ->
-                            val selected = game == activeGame
-                            val accent = if (game == GameTitle.CFB_27) CfbEmerald else MaddenElectricBlue
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (selected) accent else Color.Transparent)
-                                    .clickable {
-                                        SidelineHaptics.trigger(context, view, SidelineHapticCue.STEPPER_TICK)
-                                        onToggleGame(game)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TeamCrestBadge(
+                                teamPreset = teamPreset,
+                                logoPath = teamLogoPath,
+                                size = 30.dp
+                            )
+                            Spacer(modifier = Modifier.width(9.dp))
+                            Column(modifier = Modifier.weight(1f, fill = false)) {
                                 Text(
-                                    text = if (game == GameTitle.CFB_27) "CFB 27" else "Madden 27",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    text = if (hasConfiguredTeam) teamPreset.name else "Choose Your Team",
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (selected) Color(0xFF04131D) else HudMutedText
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (hasConfiguredTeam && seasonYear != null) {
+                                        "$seasonYear • ${activeGame.shortLabel}"
+                                    } else {
+                                        "${activeGame.shortLabel} • Tap to Switch or Create"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.ExpandMore,
+                                contentDescription = "Switch Dynasty or Franchise",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
                     }
 
-                    // Clean Action Pills: Scan TV + Update
+                    // Right: Clean subtle utility icons (Live Coach tucked neatly here!)
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
-                        Surface(
-                            onClick = {
-                                SidelineHaptics.trigger(context, view, SidelineHapticCue.PLAY_WORKED_CLICK)
-                                onOpenTvOcr()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = SidelineCard,
-                            border = BorderStroke(1.dp, SidelineCardBorder)
+                        IconButton(
+                            onClick = onOpenLiveCoach,
+                            modifier = Modifier.size(38.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            Icon(
+                                imageVector = Icons.Default.SportsFootball,
+                                contentDescription = "Live Game Coach",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenTvOcr,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = "Scan TV Screen",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = onToggleLightTheme,
+                            modifier = Modifier.size(38.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isLightTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
+                                contentDescription = "Toggle Light or Dark Theme",
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Box {
+                            IconButton(
+                                onClick = onOpenSettingsAndUpdates,
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.CameraAlt,
-                                    contentDescription = "Scan TV",
-                                    tint = TacticalAmber,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Scan TV",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    imageVector = Icons.Default.Settings,
+                                    contentDescription = "Settings and Updates",
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                        }
-
-                        Surface(
-                            onClick = {
-                                SidelineHaptics.trigger(context, view, SidelineHapticCue.STEPPER_TICK)
-                                onOpenWaveUpdater()
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (hasWaveUpdateReady) CfbEmerald else SidelineCard,
-                            border = BorderStroke(
-                                1.dp,
-                                if (hasWaveUpdateReady) CfbEmerald else SidelineCardBorder
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                if (hasWaveUpdateReady) {
-                                    Icon(
-                                        imageVector = Icons.Default.SystemUpdate,
-                                        contentDescription = "Update Available",
-                                        tint = Color(0xFF031B12),
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(6.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary)
-                                    )
-                                }
-                                Text(
-                                    text = if (hasWaveUpdateReady) "Update" else installedWaveLabel,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (hasWaveUpdateReady) Color(0xFF031B12) else HudMutedText
+                            if (hasWaveUpdateReady) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 6.dp, end = 6.dp)
+                                        .size(9.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.winGreen)
                                 )
                             }
                         }
                     }
                 }
-                HorizontalDivider(thickness = 1.dp, color = SidelineCardBorder.copy(alpha = 0.6f))
+                HorizontalDivider(thickness = 1.dp, color = palette.hairline)
             }
         },
         bottomBar = {
-            Column(modifier = Modifier.background(SidelineSurface)) {
-                HorizontalDivider(thickness = 1.dp, color = SidelineCardBorder.copy(alpha = 0.6f))
+            Column(modifier = Modifier.background(palette.surface)) {
+                HorizontalDivider(thickness = 1.dp, color = palette.hairline)
                 NavigationBar(
-                    containerColor = SidelineSurface,
+                    containerColor = palette.surface,
                     tonalElevation = 0.dp,
                     modifier = Modifier.navigationBarsPadding()
                 ) {
@@ -223,7 +238,7 @@ fun DynastyAppScaffold(
                         val selected = tab == activeTab
                         val tabTitle = when (tab) {
                             DynastyNavTab.SCOUTING ->
-                                if (activeGame == GameTitle.CFB_27) "Recruiting" else "Draft/Trade"
+                                if (activeGame == GameTitle.CFB_27) "Recruiting" else "Draft"
                             else -> tab.label
                         }
                         NavigationBarItem(
@@ -249,11 +264,11 @@ fun DynastyAppScaffold(
                                 )
                             },
                             colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = MaterialTheme.colorScheme.primary,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                                indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                unselectedIconColor = HudMutedText,
-                                unselectedTextColor = HudMutedText
+                                selectedIconColor = palette.teamAccent,
+                                selectedTextColor = palette.teamAccent,
+                                indicatorColor = palette.teamAccent.copy(alpha = 0.13f),
+                                unselectedIconColor = palette.textSecondary,
+                                unselectedTextColor = palette.textSecondary
                             )
                         )
                     }
@@ -265,7 +280,7 @@ fun DynastyAppScaffold(
 }
 
 /**
- * Clean Segmented Pill Selector shared across Roster, Scouting, Games, and Vault tabs.
+ * Clean Apple Sports / Sleeper Segmented Control.
  */
 @Composable
 fun DynastySegmentedPills(
@@ -274,13 +289,14 @@ fun DynastySegmentedPills(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSportsPalette.current
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(SidelineSurface)
-            .border(1.dp, SidelineCardBorder, RoundedCornerShape(14.dp))
-            .padding(4.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surfaceMuted)
+            .border(1.dp, palette.hairline, RoundedCornerShape(12.dp))
+            .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         options.forEachIndexed { idx, title ->
@@ -288,17 +304,21 @@ fun DynastySegmentedPills(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (selected) palette.surface else Color.Transparent)
+                    .then(
+                        if (selected) Modifier.border(1.dp, palette.hairline, RoundedCornerShape(9.dp))
+                        else Modifier
+                    )
                     .clickable { onSelect(idx) }
-                    .padding(vertical = 9.dp, horizontal = 6.dp),
+                    .padding(vertical = 8.dp, horizontal = 6.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary else HudMutedText,
+                    color = if (selected) palette.textPrimary else palette.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -311,8 +331,10 @@ fun DynastySegmentedPills(
 fun DynastySectionHeader(
     title: String,
     trailingText: String? = null,
+    onTrailingClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalSportsPalette.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -322,13 +344,15 @@ fun DynastySectionHeader(
             text = title,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = palette.textPrimary
         )
         trailingText?.let {
             Text(
                 text = it,
-                style = MaterialTheme.typography.labelMedium,
-                color = HudMutedText
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = if (onTrailingClick != null) palette.teamAccent else palette.textSecondary,
+                modifier = if (onTrailingClick != null) Modifier.clickable { onTrailingClick() } else Modifier
             )
         }
     }
@@ -342,43 +366,33 @@ fun DynastyEmptyStateCard(
     onCtaClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = SidelineCard,
-        border = BorderStroke(1.dp, SidelineCardBorder),
-        modifier = modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+    val palette = LocalSportsPalette.current
+    SportsCard(modifier = modifier, contentPadding = 20.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = palette.textPrimary
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
-                color = HudMutedText
+                color = palette.textSecondary
             )
             Surface(
+                onClick = onCtaClick,
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable { onCtaClick() }
+                color = palette.teamAccent
             ) {
                 Text(
                     text = ctaLabel,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.Black,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp)
+                    color = palette.onTeamAccent,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             }
         }
     }
 }
-

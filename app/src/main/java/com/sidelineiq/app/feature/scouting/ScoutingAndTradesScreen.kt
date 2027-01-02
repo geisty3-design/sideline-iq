@@ -2,7 +2,6 @@ package com.sidelineiq.app.feature.scouting
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -11,11 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +27,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +38,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,39 +51,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sidelineiq.app.core.designsystem.AlertCrimson
-import com.sidelineiq.app.core.designsystem.CfbEmerald
+import com.sidelineiq.app.core.designsystem.DynastyEmptyStateCard
 import com.sidelineiq.app.core.designsystem.DynastySegmentedPills
-import com.sidelineiq.app.core.designsystem.HudMutedText
-import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
-import com.sidelineiq.app.core.designsystem.OledTrueBlack
-import com.sidelineiq.app.core.designsystem.SidelineCard
-import com.sidelineiq.app.core.designsystem.SidelineCardBorder
-import com.sidelineiq.app.core.designsystem.SidelineTextField
-import com.sidelineiq.app.core.designsystem.TacticalAmber
-import com.sidelineiq.app.core.designsystem.VisualStatBar
-import com.sidelineiq.app.core.media.SidelineTradingCardAvatar
+import com.sidelineiq.app.core.designsystem.LocalSportsPalette
+import com.sidelineiq.app.core.designsystem.SportsCard
+import com.sidelineiq.app.core.designsystem.SportsTextField
+import com.sidelineiq.app.core.designsystem.TeamCrestBadge
 import com.sidelineiq.app.core.model.FlipRiskLevel
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.model.RecruitStage
 import com.sidelineiq.app.core.model.SchoolGrade
+import com.sidelineiq.app.core.model.TeamCatalog
 import com.sidelineiq.app.data.local.entity.CfbRecruitEntity
 import com.sidelineiq.app.data.local.entity.MaddenDraftProspectEntity
-import com.sidelineiq.app.domain.cfb27.DynastyAndRecruitingEngines
 import com.sidelineiq.app.feature.cfb27.CfbDynastyUiState
-import com.sidelineiq.app.feature.home.HeroMetricBox
 import com.sidelineiq.app.feature.madden27.MaddenFranchiseUiState
-import com.sidelineiq.app.feature.roster.EmptyRosterPrompt
 import kotlin.math.abs
 
 private val SCOUT_POSITIONS = listOf("QB", "RB", "WR", "TE", "OT", "IOL", "EDGE", "DT", "LB", "CB", "S", "ATH")
 private val DRAFT_PICK_VALUES = mapOf(
-    "Round 1 (Top 10)" to 1450,
-    "Round 1 (Mid)" to 950,
-    "Round 1 (Late)" to 640,
+    "R1 (Top 10)" to 1450,
+    "R1 (Mid)" to 950,
+    "R1 (Late)" to 640,
     "Round 2" to 380,
     "Round 3" to 195,
     "Round 4" to 95,
@@ -84,9 +85,9 @@ private val DRAFT_PICK_VALUES = mapOf(
 )
 
 /**
- * Tab 3 — Dynasty Dashboard Recruiting & Scouting Hub:
- * - CFB 27: Spacious 5-Stage Recruiting Board + Dynasty Points Budget Planner
- * - Madden 27: NFL Draft Big Board + Interactive 2-Team Trade Calculator + EA Companion Sync
+ * Tab 4 — Clean Apple Sports / Sleeper Recruiting & NFL Draft Hub:
+ * - CFB 27: 5-Stage Recruiting Board + Program Points Budget
+ * - Madden 27: NFL Draft Board (with real College team crests!) + 2-Team Trade Calculator + EA Sync
  */
 @Composable
 fun ScoutingAndTradesScreen(
@@ -109,7 +110,7 @@ fun ScoutingAndTradesScreen(
     onPullLiveWebhook: () -> Unit,
     onImportRawJson: (String) -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    val palette = LocalSportsPalette.current
     var cfbSubTab by rememberSaveable { mutableIntStateOf(0) }
     var maddenSubTab by rememberSaveable { mutableIntStateOf(0) }
 
@@ -117,246 +118,195 @@ fun ScoutingAndTradesScreen(
     var showBudgetSheet by rememberSaveable { mutableStateOf(false) }
     var showAddProspectSheet by rememberSaveable { mutableStateOf(false) }
 
-    Column(
+    val sendSideItems = remember { mutableStateListOf<Pair<String, Int>>() }
+    val receiveSideItems = remember { mutableStateListOf<Pair<String, Int>>() }
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(contentPadding),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         if (activeGame == GameTitle.CFB_27) {
-            DynastySegmentedPills(
-                options = listOf("Recruiting Board", "Dynasty Budget"),
-                selectedIndex = cfbSubTab,
-                onSelect = { cfbSubTab = it }
-            )
+            item {
+                DynastySegmentedPills(
+                    options = listOf("Recruiting (${cfbState.recruits.size})", "Program Budget"),
+                    selectedIndex = cfbSubTab,
+                    onSelect = { cfbSubTab = it }
+                )
+            }
 
             if (cfbSubTab == 0) {
                 val commits = cfbState.recruits.count {
                     it.stage == RecruitStage.VERBAL_COMMIT || it.stage == RecruitStage.HARD_COMMIT
                 }
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = SidelineCard,
-                    border = BorderStroke(1.dp, SidelineCardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            HeroMetricBox("Targets", "${cfbState.recruits.size}", Color.White, Modifier.weight(1f))
-                            HeroMetricBox("Commits", "$commits", CfbEmerald, Modifier.weight(1f))
-                            HeroMetricBox("Wk Hours", "${cfbState.totalWeeklyHoursUsed}", TacticalAmber, Modifier.weight(1f))
-                            HeroMetricBox(
-                                "Flip Watch",
-                                "${cfbState.highFlipRiskRecruits.size}",
-                                if (cfbState.highFlipRiskRecruits.isNotEmpty()) AlertCrimson else CfbEmerald,
-                                Modifier.weight(1f)
-                            )
-                        }
-                        Button(
-                            onClick = { showAddRecruitSheet = true },
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                            shape = RoundedCornerShape(12.dp)
+                item {
+                    SportsCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Add Recruit to Board", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-
-                // Stage Filter Pills
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val allSelected = cfbState.stageFilter == null
-                    StagePill("All", allSelected) { onSelectStageFilter(null) }
-                    RecruitStage.entries.forEach { stg ->
-                        StagePill(stg.label, cfbState.stageFilter == stg) { onSelectStageFilter(stg) }
-                    }
-                }
-
-                if (cfbState.recruits.isEmpty()) {
-                    EmptyRosterPrompt(
-                        title = "Your Recruiting Board Is Empty",
-                        subtitle = "Tap 'Add Recruit to Board' above or 'Scan TV' in the top bar to snap your CFB 27 Recruiting Board."
-                    )
-                }
-
-                cfbState.recruits.forEach { rec ->
-                    val eval = DynastyAndRecruitingEngines.evaluateRecruitFunnel(
-                        stage = rec.stage,
-                        knownMotivatorCount = rec.knownMotivatorCount,
-                        motivator1 = rec.motivatorGrade1,
-                        motivator2 = rec.motivatorGrade2,
-                        motivator3 = rec.motivatorGrade3,
-                        myDealbreakerGrade = rec.myDealbreakerGrade,
-                        requiredDealbreakerGrade = rec.requiredDealbreakerGrade,
-                        pipelineTier = rec.pipelineTier,
-                        leadMarginPoints = rec.leadMarginPoints,
-                        rivalSchool = rec.rivalSchoolName
-                    )
-                    val cardAccent = when {
-                        eval.isDealbreakerViolated || rec.flipRiskLevel == FlipRiskLevel.HIGH_FLIP_ALERT -> AlertCrimson
-                        rec.flipRiskLevel == FlipRiskLevel.WATCH -> TacticalAmber
-                        else -> CfbEmerald
-                    }
-                    val starsText = "★".repeat(rec.starRating.coerceIn(1, 5))
-                    val stageFrac = (RecruitStage.entries.indexOf(rec.stage) + 1) / RecruitStage.entries.size.toFloat()
-
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = SidelineCard,
-                        border = BorderStroke(1.dp, cardAccent.copy(alpha = 0.55f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SidelineTradingCardAvatar(
-                                    imagePath = "",
-                                    monogramText = rec.position,
-                                    accentColor = cardAccent,
-                                    size = 48.dp
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        Text(rec.fullName, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                                        Text(starsText, style = MaterialTheme.typography.labelLarge, color = TacticalAmber)
-                                    }
-                                    Text(
-                                        text = "Pipeline Tier ${rec.pipelineTier} • vs ${rec.rivalSchoolName} (+${rec.leadMarginPoints} pts)",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = HudMutedText
-                                    )
-                                }
-                                IconButton(onClick = { onDeleteRecruit(rec) }) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = HudMutedText)
-                                }
-                            }
-
-                            VisualStatBar(
-                                label = "${rec.stage.label} • ${eval.recommendedAction.label}",
-                                valueLabel = "${rec.weeklyHoursAllocated} / ${rec.maxHoursCap} hrs",
-                                fraction = stageFrac,
-                                barColor = cardAccent
-                            )
-
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { onStepRecruitHours(rec, -10) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) { Text("−10h") }
-                                OutlinedButton(
-                                    onClick = { onStepRecruitHours(rec, 10) },
-                                    modifier = Modifier.weight(1f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) { Text("+10h") }
-                                Button(
-                                    onClick = { onStepRecruitStage(rec, 1) },
-                                    modifier = Modifier.weight(1.3f),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) { Text("Next Stage") }
-                            }
-
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(OledTrueBlack)
-                                    .clickable { onToggleMaddenTag(rec) }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            Column {
                                 Text(
-                                    text = "Link to Madden 27 Future Draft Class",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = HudMutedText
-                                )
-                                Text(
-                                    text = if (rec.exportToMaddenDraftStoryline != null) "Linked ✓" else "Tap to Link",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "Recruiting Board",
+                                    style = MaterialTheme.typography.titleLarge,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (rec.exportToMaddenDraftStoryline != null) MaddenElectricBlue else Color.White
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = "$commits Commits • ${cfbState.totalWeeklyHoursUsed} Weekly Hours",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary
                                 )
                             }
+                            Button(
+                                onClick = { showAddRecruitSheet = true },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.teamAccent,
+                                    contentColor = palette.onTeamAccent
+                                )
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Add Recruit", fontWeight = FontWeight.Bold)
+                            }
                         }
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val stages: List<Pair<String, RecruitStage?>> = listOf(
+                            "All" to null,
+                            "Open" to RecruitStage.OPEN,
+                            "Top 5" to RecruitStage.TOP_5,
+                            "Top 3" to RecruitStage.TOP_3,
+                            "Verbal" to RecruitStage.VERBAL_COMMIT,
+                            "Signed" to RecruitStage.HARD_COMMIT
+                        )
+                        stages.forEach { (label, st) ->
+                            FilterChip(
+                                selected = cfbState.selectedStageFilter == st,
+                                onClick = { onSelectStageFilter(st) },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = palette.teamAccent.copy(alpha = 0.15f),
+                                    selectedLabelColor = palette.teamAccent
+                                )
+                            )
+                        }
+                    }
+                }
+
+                if (cfbState.filteredRecruits.isEmpty()) {
+                    item {
+                        DynastyEmptyStateCard(
+                            title = "Build Your Recruiting Class",
+                            subtitle = "Track 3-star, 4-star, and 5-star targets, weekly hours, stage progress, and graduating NFL Draft storylines.",
+                            ctaLabel = "+ Add First Recruit",
+                            onCtaClick = { showAddRecruitSheet = true }
+                        )
+                    }
+                } else {
+                    items(cfbState.filteredRecruits, key = { it.id }) { r ->
+                        CleanRecruitCard(
+                            recruit = r,
+                            onStepHours = { delta -> onStepRecruitHours(r, delta) },
+                            onAdvanceStage = { onStepRecruitStage(r, 1) },
+                            onStepBackStage = { onStepRecruitStage(r, -1) },
+                            onToggleDraftLink = { onToggleMaddenTag(r) },
+                            onDelete = { onDeleteRecruit(r) }
+                        )
                     }
                 }
             } else {
-                // ==================== CFB DYNASTY BUDGET PLANNER ====================
+                // CFB Program Budget
                 val b = cfbState.budget
-                val sum = cfbState.budgetSummary
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = SidelineCard,
-                    border = BorderStroke(1.dp, SidelineCardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            text = if (b != null && sum != null) {
-                                "${b.seasonYear} Budget • ${sum.allocatedPoints} / ${b.totalDynastyPoints} Pts Used (${sum.remainingPoints} Left)"
-                            } else {
-                                "Set Up Your Seasonal Dynasty Points Budget"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White
+                if (b == null) {
+                    item {
+                        DynastyEmptyStateCard(
+                            title = "Program Points Planner",
+                            subtitle = "Allocate your seasonal Dynasty Points across Coordinators, Staff, Facilities, Recruiting, and Retention.",
+                            ctaLabel = "Set Up Points Budget",
+                            onCtaClick = { showBudgetSheet = true }
                         )
-                        Button(
-                            onClick = { showBudgetSheet = true },
-                            modifier = Modifier.fillMaxWidth().height(46.dp),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(if (b == null) "Create Dynasty Budget" else "Edit Total Budget", fontWeight = FontWeight.Bold)
-                        }
                     }
-                }
-
-                if (b != null) {
-                    val buckets = listOf(
-                        Triple(0, "Coaching Staff & Coordinator Buffs", b.coordinatorStaffPts + b.supportStaffBuffPts),
-                        Triple(1, "Facilities & Equipment Tiers", b.facilitiesTierPts + b.equipmentTierPts),
-                        Triple(2, "Recruiting & Portal NIL Pool", b.recruitingNilPts),
-                        Triple(3, "Roster Retention NIL Pool", b.rosterRetentionNilPts)
-                    )
-                    buckets.forEach { (idx, label, pts) ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = SidelineCard,
-                            border = BorderStroke(1.dp, SidelineCardBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                VisualStatBar(
-                                    label = label,
-                                    valueLabel = "$pts pts",
-                                    fraction = (pts.toFloat() / b.totalDynastyPoints.coerceAtLeast(1).toFloat()).coerceIn(0.05f, 1f),
-                                    barColor = CfbEmerald
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                } else {
+                    val sum = cfbState.budgetSummary
+                    item {
+                        SportsCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "${b.seasonYear} Program Budget",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary
+                                        )
+                                        Text(
+                                            text = "${sum?.allocatedPoints ?: 0} / ${b.totalDynastyPoints} Points Allocated (${sum?.remainingPoints ?: 0} Left)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary
+                                        )
+                                    }
                                     OutlinedButton(
-                                        onClick = { onStepBudgetBucket(idx, -20) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("−20 Pts") }
-                                    Button(
-                                        onClick = { onStepBudgetBucket(idx, 20) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("+20 Pts") }
+                                        onClick = { showBudgetSheet = true },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, palette.hairline)
+                                    ) {
+                                        Text("Edit Pool", color = palette.textPrimary)
+                                    }
+                                }
+                                HorizontalDivider(color = palette.hairline)
+                                val buckets = listOf(
+                                    Triple(0, "Coordinators", b.coordinatorStaffPts),
+                                    Triple(1, "Support Staff", b.supportStaffBuffPts),
+                                    Triple(2, "Facilities", b.facilitiesTierPts),
+                                    Triple(3, "Equipment", b.equipmentTierPts),
+                                    Triple(4, "Recruiting", b.recruitingNilPts),
+                                    Triple(5, "Retention", b.rosterRetentionNilPts)
+                                )
+                                buckets.forEach { (idx, title, pts) ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(title, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedButton(
+                                                onClick = { onStepBudgetBucket(idx, -50) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, palette.hairline)
+                                            ) { Text("-50", color = palette.textPrimary) }
+                                            Text(
+                                                text = "$pts",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.teamAccent
+                                            )
+                                            OutlinedButton(
+                                                onClick = { onStepBudgetBucket(idx, 50) },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                                shape = RoundedCornerShape(8.dp),
+                                                border = BorderStroke(1.dp, palette.hairline)
+                                            ) { Text("+50", color = palette.textPrimary) }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -364,84 +314,112 @@ fun ScoutingAndTradesScreen(
                 }
             }
         } else {
-            // ==================== MADDEN 27: DRAFT BOARD | TRADE CALCULATOR | COMPANION SYNC ====================
-            DynastySegmentedPills(
-                options = listOf("Draft Board", "Trade Machine", "EA Sync"),
-                selectedIndex = maddenSubTab,
-                onSelect = { maddenSubTab = it }
-            )
+            // =========================================================================
+            // MADDEN NFL 27: DRAFT BOARD | TRADE CALCULATOR | EA SYNC
+            // =========================================================================
+            item {
+                DynastySegmentedPills(
+                    options = listOf("Draft (${maddenState.draftBoard.size})", "Trade Machine", "EA Sync"),
+                    selectedIndex = maddenSubTab,
+                    onSelect = { maddenSubTab = it }
+                )
+            }
 
             when (maddenSubTab) {
                 0 -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(
-                            onClick = { showAddProspectSheet = true },
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(12.dp)
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(Modifier.width(4.dp))
-                            Text("Add Prospect", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(
-                            onClick = onImportCfbStorylines,
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, CfbEmerald)
-                        ) {
-                            Text("Import CFB Alumni", color = CfbEmerald)
-                        }
-                    }
-
-                    if (maddenState.draftProspects.isEmpty()) {
-                        EmptyRosterPrompt(
-                            title = "Your Draft Board Is Empty",
-                            subtitle = "Add prospects manually or import players you linked from your CFB 27 Dynasty Recruiting Board."
-                        )
-                    }
-
-                    maddenState.draftProspects.forEach { p ->
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = SidelineCard,
-                            border = BorderStroke(
-                                1.dp,
-                                if (p.linkedCfbRecruitId != null) CfbEmerald else SidelineCardBorder
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SidelineTradingCardAvatar(
-                                    imagePath = "",
-                                    monogramText = p.scoutingLetterGrade.take(2),
-                                    accentColor = if (p.linkedCfbRecruitId != null) CfbEmerald else MaddenElectricBlue,
-                                    size = 48.dp
+                            Button(
+                                onClick = { showAddProspectSheet = true },
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = palette.teamAccent,
+                                    contentColor = palette.onTeamAccent
                                 )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "#${p.customBoardRank} ${p.fullName} (${p.position})",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = "${p.college} • Proj Round ${p.projectedRound} • ${p.fortyYardDashSeconds}s 40-Yd",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = HudMutedText
-                                    )
-                                    if (!p.cfbStorylineNotes.isNullOrBlank()) {
+                            ) {
+                                Text("+ Add Prospect", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onImportCfbStorylines,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, palette.hairline)
+                            ) {
+                                Text("Import CFB Alumni", color = palette.textPrimary)
+                            }
+                        }
+                    }
+
+                    maddenState.syncBannerMessage?.let { msg ->
+                        item {
+                            SportsCard(contentPadding = 12.dp) {
+                                Text(msg, style = MaterialTheme.typography.bodySmall, color = palette.teamAccent)
+                            }
+                        }
+                    }
+
+                    if (maddenState.draftBoard.isEmpty()) {
+                        item {
+                            DynastyEmptyStateCard(
+                                title = "Your NFL Draft Big Board",
+                                subtitle = "Scout prospects with real college team crests, 40-yard times, projected rounds, and imported CFB 27 alumni.",
+                                ctaLabel = "+ Add Draft Prospect",
+                                onCtaClick = { showAddProspectSheet = true }
+                            )
+                        }
+                    } else {
+                        items(maddenState.draftBoard, key = { it.id }) { p ->
+                            val collegePreset = TeamCatalog.resolveTeam(p.college, GameTitle.CFB_27)
+                            SportsCard(contentPadding = 14.dp) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TeamCrestBadge(teamPreset = collegePreset, size = 44.dp)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = p.cfbStorylineNotes,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = CfbEmerald
+                                            text = "#${p.customBoardRank} ${p.fullName}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = palette.textPrimary
+                                        )
+                                        Text(
+                                            text = "${p.position} • ${collegePreset.name} • Proj Rd ${p.projectedRound} • ${p.fortyYardDashSeconds}s 40",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary
+                                        )
+                                        p.cfbStorylineNotes?.takeIf { it.isNotBlank() }?.let { note ->
+                                            Text(
+                                                text = note,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.teamAccent
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = palette.teamAccent.copy(alpha = 0.14f)
+                                    ) {
+                                        Text(
+                                            text = p.scoutingLetterGrade,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = palette.teamAccent,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                         )
                                     }
-                                }
-                                IconButton(onClick = { onDeleteDraftProspect(p) }) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = HudMutedText)
+                                    IconButton(onClick = { onDeleteDraftProspect(p) }) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = palette.textSecondary)
+                                    }
                                 }
                             }
                         }
@@ -449,53 +427,198 @@ fun ScoutingAndTradesScreen(
                 }
 
                 1 -> {
-                    // ==================== DYNASTY DASHBOARD 2-TEAM TRADE MACHINE ====================
-                    MaddenTradeMachineSection(maddenState = maddenState)
+                    item {
+                        val sendPts = sendSideItems.sumOf { it.second }
+                        val recvPts = receiveSideItems.sumOf { it.second }
+                        val diff = recvPts - sendPts
+                        val verdict = when {
+                            sendPts == 0 && recvPts == 0 -> "Tap picks or players below to evaluate a trade"
+                            abs(diff) <= 120 -> "Fair & Balanced Trade"
+                            diff > 120 -> "Favors Your Team (+$diff pts)"
+                            else -> "Overpay Warning ($diff pts)"
+                        }
+                        val verdictColor = when {
+                            sendPts == 0 && recvPts == 0 -> palette.textSecondary
+                            abs(diff) <= 120 || diff > 120 -> palette.winGreen
+                            else -> palette.lossRed
+                        }
+
+                        SportsCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "2-Team Trade Evaluator",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.textPrimary
+                                    )
+                                    if (sendSideItems.isNotEmpty() || receiveSideItems.isNotEmpty()) {
+                                        TextButton(onClick = {
+                                            sendSideItems.clear()
+                                            receiveSideItems.clear()
+                                        }) {
+                                            Text("Clear", color = palette.textSecondary)
+                                        }
+                                    }
+                                }
+
+                                Text(
+                                    text = verdict,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = verdictColor
+                                )
+
+                                val total = (sendPts + recvPts).coerceAtLeast(1)
+                                val recvRatio = (recvPts.toFloat() / total.toFloat()).coerceIn(0.08f, 0.92f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(8.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(palette.surfaceMuted)
+                                ) {
+                                    if (sendPts > 0 || recvPts > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(recvRatio)
+                                                .fillMaxHeight()
+                                                .background(verdictColor)
+                                        )
+                                    }
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    TradeColumnBox(
+                                        title = "You Send ($sendPts)",
+                                        items = sendSideItems,
+                                        onRemoveAt = { sendSideItems.removeAt(it) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TradeColumnBox(
+                                        title = "You Receive ($recvPts)",
+                                        items = receiveSideItems,
+                                        onRemoveAt = { receiveSideItems.removeAt(it) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                HorizontalDivider(color = palette.hairline)
+                                Text("Add Draft Picks", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    DRAFT_PICK_VALUES.forEach { (lbl, pts) ->
+                                        OutlinedButton(
+                                            onClick = { sendSideItems.add(lbl to pts) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, palette.hairline),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Send $lbl", style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { receiveSideItems.add(lbl to pts) },
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, palette.hairline),
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("Get $lbl", style = MaterialTheme.typography.labelSmall, color = palette.teamAccent)
+                                        }
+                                    }
+                                }
+
+                                if (maddenState.contracts.isNotEmpty()) {
+                                    Text("Add Roster Players", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        maddenState.contracts.forEach { c ->
+                                            val valPts = ((c.overallRating - 65).coerceAtLeast(1) * 28 - (c.age - 24).coerceAtLeast(0) * 18)
+                                                .coerceAtLeast(25)
+                                            FilterChip(
+                                                selected = false,
+                                                onClick = { sendSideItems.add("${c.fullName} (${c.overallRating})" to valPts) },
+                                                label = { Text("Send ${c.fullName}") }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
 
                 2 -> {
-                    var webhookUrl by rememberSaveable { mutableStateOf(maddenState.webhookCursor?.firebaseWebhookUrl.orEmpty()) }
-                    var leagueId by rememberSaveable { mutableStateOf(maddenState.webhookCursor?.franchiseLeagueId.orEmpty()) }
-                    var pastedJson by rememberSaveable { mutableStateOf("") }
-
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = SidelineCard,
-                        border = BorderStroke(1.dp, SidelineCardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("Madden 27 Companion App Sync", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text(
-                                text = maddenState.webhookCursor?.syncStatusMessage
-                                    ?: "Connect a Companion webhook URL or paste a Madden roster JSON export to auto-import your 53-man roster.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = HudMutedText
-                            )
-                            SidelineTextField(value = webhookUrl, onValueChange = { webhookUrl = it }, label = "Companion Webhook URL")
-                            SidelineTextField(value = leagueId, onValueChange = { leagueId = it }, label = "Franchise League ID")
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton(
-                                    onClick = { onSaveWebhookConfig(webhookUrl, leagueId) },
-                                    modifier = Modifier.weight(1f).height(46.dp),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) { Text("Save URL") }
-                                Button(
-                                    onClick = onPullLiveWebhook,
-                                    modifier = Modifier.weight(1f).height(46.dp),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) { Text("Sync Roster", fontWeight = FontWeight.Bold) }
-                            }
-                            SidelineTextField(value = pastedJson, onValueChange = { pastedJson = it }, label = "Or Paste Companion Roster JSON")
-                            if (pastedJson.isNotBlank()) {
-                                Button(
-                                    onClick = {
-                                        onImportRawJson(pastedJson)
-                                        pastedJson = ""
-                                    },
-                                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) { Text("Import Pasted JSON") }
+                    item {
+                        var webhookUrl by rememberSaveable { mutableStateOf(maddenState.webhookConfig?.webhookEndpointUrl.orEmpty()) }
+                        var pastedJson by rememberSaveable { mutableStateOf("") }
+                        SportsCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    text = "Madden Companion Data Import",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary
+                                )
+                                Text(
+                                    text = "Sync roster & contracts from a Madden 27 Companion webhook URL or paste a raw JSON export.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary
+                                )
+                                SportsTextField(
+                                    value = webhookUrl,
+                                    onValueChange = { webhookUrl = it },
+                                    label = "Webhook URL (Optional)"
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(
+                                        onClick = { onSaveWebhookConfig(webhookUrl, "") },
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, palette.hairline)
+                                    ) { Text("Save URL", color = palette.textPrimary) }
+                                    Button(
+                                        onClick = onPullLiveWebhook,
+                                        modifier = Modifier.weight(1f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.teamAccent,
+                                            contentColor = palette.onTeamAccent
+                                        )
+                                    ) { Text("Pull Roster", fontWeight = FontWeight.Bold) }
+                                }
+                                HorizontalDivider(color = palette.hairline)
+                                SportsTextField(
+                                    value = pastedJson,
+                                    onValueChange = { pastedJson = it },
+                                    label = "Or paste raw Madden roster JSON"
+                                )
+                                if (pastedJson.isNotBlank()) {
+                                    Button(
+                                        onClick = {
+                                            onImportRawJson(pastedJson)
+                                            pastedJson = ""
+                                        },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.teamAccent,
+                                            contentColor = palette.onTeamAccent
+                                        )
+                                    ) {
+                                        Text("Import JSON", fontWeight = FontWeight.Bold)
+                                    }
+                                }
                             }
                         }
                     }
@@ -504,411 +627,426 @@ fun ScoutingAndTradesScreen(
         }
     }
 
-    // ==================== EASY ADD RECRUIT SHEET ====================
     if (showAddRecruitSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        var name by remember { mutableStateOf("") }
-        var pos by remember { mutableStateOf("QB") }
-        var stars by remember { mutableIntStateOf(4) }
-        var hours by remember { mutableStateOf("50") }
-        var pipeTier by remember { mutableStateOf("4") }
-        var rival by remember { mutableStateOf("") }
-        var leadPts by remember { mutableStateOf("180") }
-
-        ModalBottomSheet(
-            onDismissRequest = { showAddRecruitSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("Add Recruit", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                SidelineTextField(value = name, onValueChange = { name = it }, label = "Prospect Name")
-
-                Text("Star Rating", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (5 downTo 2).forEach { s ->
-                        val selected = stars == s
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) TacticalAmber else SidelineCard)
-                                .clickable { stars = s }
-                                .padding(vertical = 9.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${s}★",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = if (selected) Color.Black else Color.White
-                            )
-                        }
-                    }
-                }
-
-                Text("Position", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SCOUT_POSITIONS.forEach { p ->
-                        val selected = pos == p
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) CfbEmerald else SidelineCard)
-                                .clickable { pos = p }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = p,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) Color(0xFF031B12) else Color.White
-                            )
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SidelineTextField(value = hours, onValueChange = { hours = it }, label = "Weekly Hours", isNumeric = true, modifier = Modifier.weight(1f))
-                    SidelineTextField(value = pipeTier, onValueChange = { pipeTier = it }, label = "Pipeline (1–5)", isNumeric = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SidelineTextField(value = rival, onValueChange = { rival = it }, label = "Top Rival School", modifier = Modifier.weight(1.3f))
-                    SidelineTextField(value = leadPts, onValueChange = { leadPts = it }, label = "Lead Margin", isNumeric = true, modifier = Modifier.weight(1f))
-                }
-
-                Button(
-                    onClick = {
-                        onAddRecruit(
-                            name.ifBlank { "Recruit Target" },
-                            pos,
-                            stars,
-                            "Balanced",
-                            RecruitStage.TOP_5,
-                            hours.toIntOrNull() ?: 50,
-                            if (stars == 5) 65 else 50,
-                            (pipeTier.toIntOrNull() ?: 3).coerceIn(0, 5),
-                            "Playing Time",
-                            SchoolGrade.A_MINUS,
-                            SchoolGrade.B,
-                            "Primary Pitch",
-                            SchoolGrade.A,
-                            SchoolGrade.A_MINUS,
-                            SchoolGrade.B_PLUS,
-                            3,
-                            rival.ifBlank { "Rival" },
-                            leadPts.toIntOrNull() ?: 150
-                        )
-                        showAddRecruitSheet = false
-                    },
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) {
-                    Text("Save Recruit", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(12.dp))
+        SimpleAddRecruitSheet(
+            onDismiss = { showAddRecruitSheet = false },
+            onSave = { name, pos, stars, stage, hours, rival ->
+                onAddRecruit(
+                    name,
+                    pos,
+                    stars,
+                    "Balanced",
+                    stage,
+                    hours,
+                    65,
+                    3,
+                    "Playing Time",
+                    SchoolGrade.A,
+                    SchoolGrade.B,
+                    "Program Tradition",
+                    SchoolGrade.A,
+                    SchoolGrade.A_MINUS,
+                    SchoolGrade.B_PLUS,
+                    3,
+                    rival,
+                    120
+                )
+                showAddRecruitSheet = false
             }
-        }
+        )
     }
 
     if (showBudgetSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        val b = cfbState.budget
-        var yr by remember { mutableStateOf((b?.seasonYear ?: 2027).toString()) }
-        var tot by remember { mutableStateOf((b?.totalDynastyPoints ?: 1000).toString()) }
-        var staff by remember { mutableStateOf((b?.coordinatorStaffPts ?: 250).toString()) }
-        var fac by remember { mutableStateOf((b?.facilitiesTierPts ?: 250).toString()) }
-        var recNil by remember { mutableStateOf((b?.recruitingNilPts ?: 250).toString()) }
-        var retNil by remember { mutableStateOf((b?.rosterRetentionNilPts ?: 250).toString()) }
-
-        ModalBottomSheet(
-            onDismissRequest = { showBudgetSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Dynasty Points Budget", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SidelineTextField(value = yr, onValueChange = { yr = it }, label = "Season Year", isNumeric = true, modifier = Modifier.weight(1f))
-                    SidelineTextField(value = tot, onValueChange = { tot = it }, label = "Total Points", isNumeric = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SidelineTextField(value = staff, onValueChange = { staff = it }, label = "Staff Pts", isNumeric = true, modifier = Modifier.weight(1f))
-                    SidelineTextField(value = fac, onValueChange = { fac = it }, label = "Facilities Pts", isNumeric = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SidelineTextField(value = recNil, onValueChange = { recNil = it }, label = "Recruit NIL Pts", isNumeric = true, modifier = Modifier.weight(1f))
-                    SidelineTextField(value = retNil, onValueChange = { retNil = it }, label = "Retention NIL Pts", isNumeric = true, modifier = Modifier.weight(1f))
-                }
-                Button(
-                    onClick = {
-                        onSaveDynastyBudget(
-                            yr.toIntOrNull() ?: 2027,
-                            tot.toIntOrNull() ?: 1000,
-                            staff.toIntOrNull() ?: 250,
-                            0,
-                            fac.toIntOrNull() ?: 250,
-                            0,
-                            recNil.toIntOrNull() ?: 250,
-                            retNil.toIntOrNull() ?: 250,
-                            ""
-                        )
-                        showBudgetSheet = false
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Save Budget", fontWeight = FontWeight.Bold) }
+        SimpleDynastyBudgetSheet(
+            currentTotal = cfbState.budget?.totalDynastyPoints ?: 1000,
+            onDismiss = { showBudgetSheet = false },
+            onSave = { total ->
+                val b = cfbState.budget
+                onSaveDynastyBudget(
+                    2027,
+                    total,
+                    b?.coordinatorStaffPts ?: 200,
+                    b?.supportStaffBuffPts ?: 100,
+                    b?.facilitiesTierPts ?: 150,
+                    b?.equipmentTierPts ?: 100,
+                    b?.recruitingNilPts ?: 250,
+                    b?.rosterRetentionNilPts ?: 200,
+                    ""
+                )
+                showBudgetSheet = false
             }
-        }
+        )
     }
 
     if (showAddProspectSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        var name by remember { mutableStateOf("") }
-        var school by remember { mutableStateOf("") }
-        var pos by remember { mutableStateOf("QB") }
-        var round by remember { mutableStateOf("1") }
-        var forty by remember { mutableStateOf("4.45") }
-        var grade by remember { mutableStateOf("A") }
-        var notes by remember { mutableStateOf("") }
-
-        ModalBottomSheet(
-            onDismissRequest = { showAddProspectSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("Add Draft Prospect", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                SidelineTextField(value = name, onValueChange = { name = it }, label = "Prospect Name")
-                SidelineTextField(value = school, onValueChange = { school = it }, label = "College")
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SidelineTextField(value = pos, onValueChange = { pos = it }, label = "Position", modifier = Modifier.weight(1f))
-                    SidelineTextField(value = round, onValueChange = { round = it }, label = "Proj Round (1–7)", isNumeric = true, modifier = Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SidelineTextField(value = forty, onValueChange = { forty = it }, label = "40-Yd Dash", isNumeric = true, modifier = Modifier.weight(1f))
-                    SidelineTextField(value = grade, onValueChange = { grade = it }, label = "Grade (A / B+)", modifier = Modifier.weight(1f))
-                }
-                SidelineTextField(value = notes, onValueChange = { notes = it }, label = "Scouting Notes (optional)")
-                Button(
-                    onClick = {
-                        onAddDraftProspect(
-                            name.ifBlank { "Draft Prospect" },
-                            school.ifBlank { "College" },
-                            pos.uppercase(),
-                            "Balanced",
-                            (round.toIntOrNull() ?: 1).coerceIn(1, 7),
-                            maddenState.draftProspects.size + 1,
-                            forty.toDoubleOrNull() ?: 4.50,
-                            88,
-                            grade.ifBlank { "A-" },
-                            notes
-                        )
-                        showAddProspectSheet = false
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp)
-                ) { Text("Save Prospect", fontWeight = FontWeight.Bold) }
+        SimpleAddDraftProspectSheet(
+            nextRank = maddenState.draftBoard.size + 1,
+            onDismiss = { showAddProspectSheet = false },
+            onSave = { name, college, pos, round, forty, grade ->
+                onAddDraftProspect(
+                    name,
+                    college,
+                    pos,
+                    "Playmaker",
+                    round,
+                    maddenState.draftBoard.size + 1,
+                    forty,
+                    85,
+                    grade,
+                    ""
+                )
+                showAddProspectSheet = false
             }
-        }
-    }
-}
-
-@Composable
-private fun StagePill(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) CfbEmerald else SidelineCard)
-            .border(1.dp, if (selected) CfbEmerald else SidelineCardBorder, RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) Color(0xFF031B12) else Color.White
         )
     }
 }
 
-/**
- * Dynasty Dashboard Signature 2-Team Trade Calculator:
- * Add players & draft picks to Your Package vs. Partner Package and check live Trade Balance!
- */
 @Composable
-private fun MaddenTradeMachineSection(maddenState: MaddenFranchiseUiState) {
-    val myAssets = remember { mutableStateListOf<Pair<String, Int>>() }
-    val theirAssets = remember { mutableStateListOf<Pair<String, Int>>() }
+private fun CleanRecruitCard(
+    recruit: CfbRecruitEntity,
+    onStepHours: (Int) -> Unit,
+    onAdvanceStage: () -> Unit,
+    onStepBackStage: () -> Unit,
+    onToggleDraftLink: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val palette = LocalSportsPalette.current
+    val stars = "★".repeat(recruit.starRating.coerceIn(1, 5))
+    val isCommitted = recruit.stage == RecruitStage.VERBAL_COMMIT || recruit.stage == RecruitStage.HARD_COMMIT
 
-    val myTotal = myAssets.sumOf { it.second }
-    val theirTotal = theirAssets.sumOf { it.second }
-    val delta = theirTotal - myTotal
-    val verdict = when {
-        myAssets.isEmpty() && theirAssets.isEmpty() -> "Add players or draft picks below to evaluate a trade"
-        abs(delta) <= 140 -> "Fair, Balanced Trade (${if (delta >= 0) "+$delta" else "$delta"} pts)"
-        delta > 140 -> "Great Value for Your Team (+$delta pts)"
-        else -> "Overpay Warning (${delta} pts)"
-    }
-    val verdictColor = when {
-        myAssets.isEmpty() && theirAssets.isEmpty() -> HudMutedText
-        delta >= -140 -> CfbEmerald
-        else -> TacticalAmber
-    }
-
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = SidelineCard,
-        border = BorderStroke(1.dp, SidelineCardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("2-Team Trade Machine", style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Text(verdict, style = MaterialTheme.typography.titleMedium, color = verdictColor)
-
-            val totalSum = (myTotal + theirTotal).coerceAtLeast(1)
-            VisualStatBar(
-                label = "You Send ($myTotal pts)",
-                valueLabel = "You Receive ($theirTotal pts)",
-                fraction = (theirTotal.toFloat() / totalSum.toFloat()).coerceIn(0.1f, 0.9f),
-                barColor = verdictColor
-            )
+    SportsCard(contentPadding = 14.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = recruit.fullName,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = stars,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.goldStar
+                        )
+                    }
+                    Text(
+                        text = buildString {
+                            append("${recruit.position} • ${recruit.stage.label}")
+                            if (recruit.rivalSchoolName.isNotBlank()) append(" • vs ${recruit.rivalSchoolName}")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isCommitted) palette.winGreen else palette.textSecondary
+                    )
+                    if (recruit.flipRiskLevel == FlipRiskLevel.HIGH_FLIP_ALERT) {
+                        Text(
+                            text = "Flip Risk Warning — keep hours on this verbal commit",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = palette.lossRed
+                        )
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = palette.textSecondary)
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                TradeColumnCard(
-                    title = "You Send",
-                    assets = myAssets,
-                    onRemove = { idx -> myAssets.removeAt(idx) },
-                    modifier = Modifier.weight(1f)
-                )
-                TradeColumnCard(
-                    title = "You Receive",
-                    assets = theirAssets,
-                    onRemove = { idx -> theirAssets.removeAt(idx) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            Text("Tap a Draft Pick to Add:", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DRAFT_PICK_VALUES.forEach { (pickLabel, pts) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
-                        onClick = { if (myAssets.size < 5) myAssets.add(pickLabel to pts) },
-                        shape = RoundedCornerShape(10.dp)
-                    ) { Text("+ Send $pickLabel", style = MaterialTheme.typography.labelSmall) }
-                }
-            }
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DRAFT_PICK_VALUES.forEach { (pickLabel, pts) ->
+                        onClick = { onStepHours(-10) },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, palette.hairline),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) { Text("-10h", style = MaterialTheme.typography.labelSmall, color = palette.textPrimary) }
+                    Text(
+                        text = "${recruit.weeklyHoursAllocated}h",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.teamAccent
+                    )
                     OutlinedButton(
-                        onClick = { if (theirAssets.size < 5) theirAssets.add(pickLabel to pts) },
-                        shape = RoundedCornerShape(10.dp)
-                    ) { Text("+ Get $pickLabel", style = MaterialTheme.typography.labelSmall, color = CfbEmerald) }
+                        onClick = { onStepHours(10) },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, palette.hairline),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                    ) { Text("+10h", style = MaterialTheme.typography.labelSmall, color = palette.textPrimary) }
                 }
-            }
 
-            if (maddenState.contracts.isNotEmpty()) {
-                Text("Or Add From Your Roster:", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    maddenState.contracts.forEach { c ->
-                        val playerVal = ((c.overallRating - 65).coerceAtLeast(5) * 28) - ((c.age - 25).coerceAtLeast(0) * 35)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TextButton(onClick = onToggleDraftLink) {
+                        Text(
+                            text = if (recruit.exportToMaddenDraftStoryline != null) "NFL Linked ✓" else "+ NFL Link",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (recruit.exportToMaddenDraftStoryline != null) palette.winGreen else palette.textSecondary
+                        )
+                    }
+                    if (recruit.stage != RecruitStage.OPEN) {
                         OutlinedButton(
-                            onClick = {
-                                if (myAssets.size < 5) {
-                                    myAssets.add("${c.position} ${c.fullName} (${c.overallRating})" to playerVal.coerceAtLeast(25))
-                                }
-                            },
-                            shape = RoundedCornerShape(10.dp)
+                            onClick = onStepBackStage,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, palette.hairline),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) { Text("Back", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary) }
+                    }
+                    if (recruit.stage != RecruitStage.HARD_COMMIT) {
+                        Surface(
+                            onClick = onAdvanceStage,
+                            shape = RoundedCornerShape(8.dp),
+                            color = palette.teamAccent.copy(alpha = 0.14f)
                         ) {
-                            Text("+ ${c.fullName} (${c.overallRating})", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = if (recruit.stage == RecruitStage.TOP_3) "Commit!" else "Next Stage",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.teamAccent,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
                         }
                     }
                 }
-            }
-
-            if (myAssets.isNotEmpty() || theirAssets.isNotEmpty()) {
-                OutlinedButton(
-                    onClick = {
-                        myAssets.clear()
-                        theirAssets.clear()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
-                ) { Text("Reset Trade") }
             }
         }
     }
 }
 
 @Composable
-private fun TradeColumnCard(
+private fun TradeColumnBox(
     title: String,
-    assets: List<Pair<String, Int>>,
-    onRemove: (Int) -> Unit,
+    items: List<Pair<String, Int>>,
+    onRemoveAt: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    val palette = LocalSportsPalette.current
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = palette.surfaceMuted,
+        border = BorderStroke(1.dp, palette.hairline),
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(OledTrueBlack)
-            .padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White)
-        if (assets.isEmpty()) {
-            Text("Empty", style = MaterialTheme.typography.bodyMedium, color = HudMutedText)
-        } else {
-            assets.forEachIndexed { index, (label, pts) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(SidelineCard)
-                        .clickable { onRemove(index) }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "$label ($pts)",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text("×", color = AlertCrimson, fontWeight = FontWeight.Bold)
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            if (items.isEmpty()) {
+                Text("Empty", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            } else {
+                items.forEachIndexed { index, (name, _) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onRemoveAt(index) },
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text("✕", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SimpleAddRecruitSheet(
+    onDismiss: () -> Unit,
+    onSave: (String, String, Int, RecruitStage, Int, String) -> Unit
+) {
+    val palette = LocalSportsPalette.current
+    var name by rememberSaveable { mutableStateOf("") }
+    var pos by rememberSaveable { mutableStateOf("QB") }
+    var stars by rememberSaveable { mutableIntStateOf(4) }
+    var stage by rememberSaveable { mutableStateOf(RecruitStage.TOP_5) }
+    var hours by rememberSaveable { mutableStateOf("50") }
+    var rival by rememberSaveable { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Add Recruit", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SCOUT_POSITIONS.forEach { p ->
+                    FilterChip(selected = pos == p, onClick = { pos = p }, label = { Text(p) })
+                }
+            }
+            SportsTextField(value = name, onValueChange = { name = it }, label = "Prospect Name")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                (3..5).forEach { s ->
+                    FilterChip(
+                        selected = stars == s,
+                        onClick = { stars = s },
+                        label = { Text("$s ★") }
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RecruitStage.entries.forEach { st ->
+                    FilterChip(selected = stage == st, onClick = { stage = st }, label = { Text(st.label) })
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SportsTextField(value = hours, onValueChange = { hours = it }, label = "Weekly Hours", isNumeric = true, modifier = Modifier.weight(1f))
+                SportsTextField(value = rival, onValueChange = { rival = it }, label = "Main Rival School", modifier = Modifier.weight(1.3f))
+            }
+            Button(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onSave(name.trim(), pos, stars, stage, hours.toIntOrNull() ?: 40, rival.trim())
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
+                )
+            ) {
+                Text("Add to Recruiting Board", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun SimpleDynastyBudgetSheet(
+    currentTotal: Int,
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit
+) {
+    val palette = LocalSportsPalette.current
+    var totalText by rememberSaveable { mutableStateOf(currentTotal.toString()) }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Total Seasonal Program Points", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            SportsTextField(value = totalText, onValueChange = { totalText = it }, label = "Total Points", isNumeric = true)
+            Button(
+                onClick = { onSave(totalText.toIntOrNull() ?: 1000) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
+                )
+            ) {
+                Text("Save Budget", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+@Composable
+private fun SimpleAddDraftProspectSheet(
+    nextRank: Int,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, Int, Double, String) -> Unit
+) {
+    val palette = LocalSportsPalette.current
+    var name by rememberSaveable { mutableStateOf("") }
+    var college by rememberSaveable { mutableStateOf("Ohio State") }
+    var pos by rememberSaveable { mutableStateOf("QB") }
+    var roundText by rememberSaveable { mutableStateOf("1") }
+    var fortyText by rememberSaveable { mutableStateOf("4.45") }
+    var grade by rememberSaveable { mutableStateOf("A") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Add Draft Prospect (#$nextRank)", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                SCOUT_POSITIONS.dropLast(1).forEach { p ->
+                    FilterChip(selected = pos == p, onClick = { pos = p }, label = { Text(p) })
+                }
+            }
+            SportsTextField(value = name, onValueChange = { name = it }, label = "Prospect Name")
+            SportsTextField(value = college, onValueChange = { college = it }, label = "College (e.g. Ohio State, Georgia, Texas)")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SportsTextField(value = roundText, onValueChange = { roundText = it }, label = "Proj Round", isNumeric = true, modifier = Modifier.weight(1f))
+                SportsTextField(value = fortyText, onValueChange = { fortyText = it }, label = "40-Yd Dash", isNumeric = true, modifier = Modifier.weight(1f))
+                SportsTextField(value = grade, onValueChange = { grade = it }, label = "Grade", modifier = Modifier.weight(0.8f))
+            }
+            Button(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onSave(
+                            name.trim(),
+                            college.trim().ifBlank { "FBS" },
+                            pos,
+                            (roundText.toIntOrNull() ?: 1).coerceIn(1, 7),
+                            fortyText.toDoubleOrNull() ?: 4.50,
+                            grade.trim().ifBlank { "B+" }
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
+                )
+            ) {
+                Text("Save Prospect", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }

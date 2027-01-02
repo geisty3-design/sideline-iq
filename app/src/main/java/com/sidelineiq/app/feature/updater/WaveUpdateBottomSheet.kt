@@ -4,53 +4,51 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Surface
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.sidelineiq.app.core.designsystem.AlertCrimson
-import com.sidelineiq.app.core.designsystem.BigThumbButton
-import com.sidelineiq.app.core.designsystem.CfbEmerald
-import com.sidelineiq.app.core.designsystem.HudMutedText
-import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
-import com.sidelineiq.app.core.designsystem.OledTrueBlack
-import com.sidelineiq.app.core.designsystem.SidelineCard
-import com.sidelineiq.app.core.designsystem.SidelineCardBorder
-import com.sidelineiq.app.core.designsystem.SidelineHapticCue
-import com.sidelineiq.app.core.designsystem.TacticalAmber
-import com.sidelineiq.app.core.memory.BitmapLifecycleGuard
+import com.sidelineiq.app.core.designsystem.DynastySegmentedPills
+import com.sidelineiq.app.core.designsystem.LocalSportsPalette
+import com.sidelineiq.app.core.designsystem.SportsCard
 
+/**
+ * Clean Consumer Settings, Appearance, Backup & App Updates Bottom Sheet
+ * (zero developer diagnostic toggles or hardware jargon).
+ */
 @Composable
 fun WaveUpdateBottomSheet(
     state: WaveUpdateUiState,
-    leftHandedGrip: Boolean,
-    rapidSnap64Dp: Boolean,
-    autoTheaterDimming: Boolean,
-    ltpoAdaptive120Hz: Boolean,
-    ltpoModeBadge: String,
-    memoryHealth: BitmapLifecycleGuard.MemoryHealthSnapshot,
+    isLightTheme: Boolean,
     backupStatusBanner: String?,
     onDismiss: () -> Unit,
+    onSelectLightTheme: (Boolean) -> Unit,
     onToggleAutoUpdate: (Boolean) -> Unit,
-    onToggleLeftHandedGrip: (Boolean) -> Unit,
-    onToggleRapidSnap64Dp: (Boolean) -> Unit,
-    onToggleAutoTheaterDimming: (Boolean) -> Unit,
-    onToggleLtpoAdaptive120Hz: (Boolean) -> Unit,
-    onRunMultitaskingCertification: () -> Unit,
     onExportJsonBackup: () -> Unit,
     onRestoreJsonBackup: () -> Unit,
     onWipeAllLocalData: () -> Unit,
@@ -59,292 +57,233 @@ fun WaveUpdateBottomSheet(
     onInstallReadyApk: () -> Unit,
     onOpenPermissionSettings: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val palette = LocalSportsPalette.current
+    var confirmReset by rememberSaveable { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = OledTrueBlack
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.canvas
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            val majorLabel = if (state.installedMajorUpgrade > 0) {
-                " • MAJOR UPGRADE #%02d".format(state.installedMajorUpgrade)
-            } else ""
-            Text(
-                text = "100-WAVE OTA & ANDROID 18 ENGINE$majorLabel",
-                style = MaterialTheme.typography.titleMedium,
-                color = CfbEmerald
-            )
-            Text(
-                text = "Installed: Wave %03d • %s (%s)\nLTPO Display: %s • Source: github.com/%s".format(
-                    state.installedWave,
-                    state.installedWaveTitle,
-                    state.installedVersionName,
-                    ltpoModeBadge,
-                    state.githubRepo
-                ),
-                style = MaterialTheme.typography.labelSmall,
-                color = HudMutedText
-            )
-
-            // [W005.4] Pixel 10 Pro XL LTPO 10Hz Idle / 120Hz Active Thumb Contact Pacing
-            SettingSwitchCard(
-                title = "LTPO 10Hz Idle / 120Hz Thumb Pacing [W005.4]",
-                subtitle = "Drops idle Top 40% HUD to 10Hz between snaps and ramps to 120Hz on thumb contact ($ltpoModeBadge).",
-                checked = ltpoAdaptive120Hz,
-                onCheckedChange = onToggleLtpoAdaptive120Hz
-            )
-            SettingSwitchCard(
-                title = "Left-Handed Controller Grip Mirror [W001.1]",
-                subtitle = "Mirrors bottom thumb bar & primary buttons toward your left thumb arc.",
-                checked = leftHandedGrip,
-                onCheckedChange = onToggleLeftHandedGrip
-            )
-            SettingSwitchCard(
-                title = "Rapid-Snap 64dp+ Touch Pads [W001.3]",
-                subtitle = "Enlarges bottom action buttons to 66dp height for blind no-huddle taps.",
-                checked = rapidSnap64Dp,
-                onCheckedChange = onToggleRapidSnap64Dp
-            )
-            SettingSwitchCard(
-                title = "Ambient Theater OLED Dimming [W001.5]",
-                subtitle = "Uses Pixel 10 Pro XL light sensor (<18 lux) to soften glare in dark rooms.",
-                checked = autoTheaterDimming,
-                onCheckedChange = onToggleAutoTheaterDimming
-            )
-            SettingSwitchCard(
-                title = "Auto-Download New Waves on Launch",
-                subtitle = "Automatically stages new GitHub Wave APKs while keeping your custom Room DB intact.",
-                checked = state.autoUpdateEnabled,
-                onCheckedChange = onToggleAutoUpdate
-            )
-
-            // [W005.7] Android 18 <14 MB 4-App Multitasking Soft-Memory Certification Card
-            val cert = memoryHealth.latestCertification
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SidelineCard,
-                border = BorderStroke(1.2.dp, if (cert.certifiedUnder14Mb) CfbEmerald else AlertCrimson),
-                modifier = Modifier.fillMaxWidth()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Settings & App Updates",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = palette.textPrimary
+                )
+                TextButton(onClick = onDismiss) {
+                    Text("Done", color = palette.teamAccent, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            // 1. Appearance (Clean Light vs Midnight Dark)
+            SportsCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = cert.badgeSummary,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (cert.certifiedUnder14Mb) CfbEmerald else AlertCrimson
+                        text = "Appearance",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
                     )
-                    Text(
-                        text = "Active Bitmaps: ${memoryHealth.activeBitmaps} • Recycled Frames: ${memoryHealth.totalFramesRecycled} • Trim Cycles: ${memoryHealth.trimEventsHandled}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HudMutedText
-                    )
-                    BigThumbButton(
-                        text = "Verify 4-App <14 MB Soft Budget [W005.7]",
-                        subLabel = "Simulates Android 18 background trim & certifies 0 cold reloads",
-                        onClick = onRunMultitaskingCertification,
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = OledTrueBlack,
-                        contentColor = CfbEmerald
+                    DynastySegmentedPills(
+                        options = listOf("Clean Light", "Midnight Dark"),
+                        selectedIndex = if (isLightTheme) 0 else 1,
+                        onSelect = { idx -> onSelectLightTheme(idx == 0) }
                     )
                 }
             }
 
-            val accent = when (state.stage) {
-                OtaStage.READY_TO_INSTALL, OtaStage.UPDATE_AVAILABLE -> TacticalAmber
-                OtaStage.UP_TO_DATE -> CfbEmerald
-                else -> MaddenElectricBlue
-            }
+            // 2. App Updates
+            SportsCard {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "App Updates",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.textPrimary
+                            )
+                            Text(
+                                text = "Version ${state.installedVersionName.substringBefore("-")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                        Switch(
+                            checked = state.autoUpdateEnabled,
+                            onCheckedChange = onToggleAutoUpdate
+                        )
+                    }
 
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = SidelineCard,
-                border = BorderStroke(1.5.dp, accent),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
                     Text(
                         text = state.statusMessage,
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = accent
+                        color = when (state.stage) {
+                            OtaStage.READY_TO_INSTALL, OtaStage.UPDATE_AVAILABLE -> palette.winGreen
+                            OtaStage.ERROR -> palette.lossRed
+                            else -> palette.textSecondary
+                        }
                     )
 
                     if (state.stage == OtaStage.DOWNLOADING) {
                         LinearProgressIndicator(
-                            progress = { state.downloadProgressPct / 100f },
+                            progress = { (state.downloadProgressPct / 100f).coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth(),
-                            color = TacticalAmber
-                        )
-                        Text(
-                            text = "${state.downloadProgressPct}% downloaded",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HudMutedText
+                            color = palette.teamAccent
                         )
                     }
 
-                    state.latestRelease?.let { rel ->
-                        Text(
-                            text = "${rel.title} (${rel.tagName})",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White
-                        )
-                        Text(
-                            text = rel.changelog.take(850),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HudMutedText
-                        )
+                    if (!state.canInstallPackages) {
+                        OutlinedButton(
+                            onClick = onOpenPermissionSettings,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.hairline)
+                        ) {
+                            Text("Allow In-App Updates in Android Settings", color = palette.textPrimary)
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        when (state.stage) {
+                            OtaStage.READY_TO_INSTALL -> {
+                                Button(
+                                    onClick = onInstallReadyApk,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 46.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.winGreen,
+                                        contentColor = Color.White
+                                    )
+                                ) {
+                                    Text("Install Update Now", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            OtaStage.UPDATE_AVAILABLE -> {
+                                Button(
+                                    onClick = onDownloadAndInstall,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 46.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.teamAccent,
+                                        contentColor = palette.onTeamAccent
+                                    )
+                                ) {
+                                    Text("Download & Install Update", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            else -> {
+                                OutlinedButton(
+                                    onClick = onCheckNow,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 44.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, palette.hairline)
+                                ) {
+                                    Text("Check for Update", color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            if (!state.canInstallUnknownApps) {
-                BigThumbButton(
-                    text = "Allow Sideline IQ Self-Updates (1-Time)",
-                    subLabel = "Opens Android 18 Install Unknown Apps permission",
-                    onClick = onOpenPermissionSettings,
-                    modifier = Modifier.fillMaxWidth(),
-                    containerColor = TacticalAmber,
-                    contentColor = Color.Black
-                )
-            }
-
-            when (state.stage) {
-                OtaStage.READY_TO_INSTALL -> {
-                    BigThumbButton(
-                        text = "Install Staged Wave %03d Update Now".format(
-                            state.latestRelease?.remoteWaveNumber ?: state.installedWave
-                        ),
-                        subLabel = "In-place Android 18 upgrade • Keeps your custom DB intact",
-                        onClick = onInstallReadyApk,
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = CfbEmerald,
-                        contentColor = Color.Black,
-                        hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
-                    )
-                }
-
-                OtaStage.UPDATE_AVAILABLE -> {
-                    BigThumbButton(
-                        text = "Download & Install Wave %03d".format(
-                            state.latestRelease?.remoteWaveNumber ?: (state.installedWave + 1)
-                        ),
-                        subLabel = "Streams directly from GitHub Releases",
-                        onClick = onDownloadAndInstall,
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = TacticalAmber,
-                        contentColor = Color.Black,
-                        hapticCue = SidelineHapticCue.PLAY_WORKED_CLICK
-                    )
-                }
-
-                else -> Unit
-            }
-
-            BigThumbButton(
-                text = "Check GitHub for Next Wave Now",
-                subLabel = "Queries latest release on ${state.githubRepo}",
-                onClick = onCheckNow,
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = SidelineCard,
-                contentColor = Color.White
-            )
-
-            backupStatusBanner?.let { banner ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = SidelineCard,
-                    border = BorderStroke(1.dp, CfbEmerald),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+            // 3. Backup & Data
+            SportsCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = banner,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = CfbEmerald,
-                        modifier = Modifier.padding(10.dp)
+                        text = "Data & Backups",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
                     )
+                    backupStatusBanner?.let { msg ->
+                        Text(msg, style = MaterialTheme.typography.bodySmall, color = palette.teamAccent)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onExportJsonBackup,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.hairline)
+                        ) {
+                            Text("Export Backup", color = palette.textPrimary)
+                        }
+                        OutlinedButton(
+                            onClick = onRestoreJsonBackup,
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, palette.hairline)
+                        ) {
+                            Text("Restore Backup", color = palette.textPrimary)
+                        }
+                    }
+                    HorizontalDivider(color = palette.hairline)
+                    if (!confirmReset) {
+                        TextButton(
+                            onClick = { confirmReset = true },
+                            contentPadding = PaddingValues(0.dp)
+                        ) {
+                            Text("Reset All Local Data...", color = palette.lossRed)
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Erase all saves & rosters?", style = MaterialTheme.typography.bodySmall, color = palette.lossRed)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = { confirmReset = false }) {
+                                    Text("Cancel", color = palette.textSecondary)
+                                }
+                                Button(
+                                    onClick = {
+                                        confirmReset = false
+                                        onWipeAllLocalData()
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.lossRed,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(8.dp)
+                                ) {
+                                    Text("Erase", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BigThumbButton(
-                    text = "Export JSON Backup",
-                    subLabel = "All 11 Room tables [W004.7]",
-                    onClick = onExportJsonBackup,
-                    modifier = Modifier.weight(1f),
-                    containerColor = MaddenElectricBlue,
-                    contentColor = Color.Black
-                )
-                BigThumbButton(
-                    text = "Restore JSON",
-                    subLabel = "Import backup file",
-                    onClick = onRestoreJsonBackup,
-                    modifier = Modifier.weight(1f),
-                    containerColor = SidelineCard,
-                    contentColor = TacticalAmber
-                )
-            }
-
-            BigThumbButton(
-                text = "Wipe All Local Data (Clean Slate)",
-                subLabel = "Clears all programs, sessions, recruits, and contracts",
-                onClick = onWipeAllLocalData,
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = AlertCrimson.copy(alpha = 0.22f),
-                contentColor = AlertCrimson,
-                hapticCue = SidelineHapticCue.PLAY_BURNED_THUD
-            )
-        }
-    }
-}
-
-@Composable
-private fun SettingSwitchCard(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = SidelineCard,
-        border = BorderStroke(1.dp, SidelineCardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = HudMutedText
-                )
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange
-            )
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
 }

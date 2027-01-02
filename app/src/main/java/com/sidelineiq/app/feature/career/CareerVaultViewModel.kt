@@ -55,6 +55,7 @@ data class CareerVaultUiState(
     val campaigns: List<GamingCampaignEntity> = emptyList(),
     val filteredCampaigns: List<GamingCampaignEntity> = emptyList(),
     val seasonRecords: List<DynastySeasonRecordEntity> = emptyList(),
+    val playerStats: List<PlayerStatLineEntity> = emptyList(),
     val filteredStats: List<PlayerStatLineEntity> = emptyList(),
     val customRowsForActiveSheet: List<CustomSpreadsheetRowEntity> = emptyList(),
     val activeGrid: SpreadsheetTableGrid = SpreadsheetTableGrid(
@@ -179,6 +180,7 @@ class CareerVaultViewModel(
             campaigns = campaigns,
             filteredCampaigns = filteredCampaigns,
             seasonRecords = seasons,
+            playerStats = stats,
             filteredStats = filteredStats,
             customRowsForActiveSheet = activeCustomRows,
             activeGrid = grid,
@@ -253,21 +255,72 @@ class CareerVaultViewModel(
                     coverImagePath = coverImagePath
                 )
             )
-            bannerFlow.value = "Saved '${title.trim().ifBlank { "My Dynasty Save" }}' to your Gaming & Dynasty List."
+            bannerFlow.value = "Saved '${title.trim().ifBlank { "My Dynasty Save" }}'."
         }
     }
 
     fun updateCampaignCoverPhoto(campaign: GamingCampaignEntity, photoPath: String) {
         viewModelScope.launch {
             careerRepo.saveCampaign(campaign.copy(coverImagePath = photoPath))
-            bannerFlow.value = "Updated custom cover photo for '${campaign.campaignTitle}'."
+            bannerFlow.value = "Updated cover photo for '${campaign.campaignTitle}'."
         }
     }
 
     fun updatePlayerStatPhoto(stat: PlayerStatLineEntity, photoPath: String) {
         viewModelScope.launch {
             careerRepo.savePlayerStatLine(stat.copy(photoPath = photoPath))
-            bannerFlow.value = "Updated trading-card headshot for ${stat.playerName}."
+        }
+    }
+
+    fun launchOrSwitchTeamSave(
+        gameTitle: GameTitle,
+        teamName: String,
+        conferenceOrDiv: String,
+        coachName: String,
+        seasonYear: Int,
+        customColorHex: Long
+    ) {
+        val cleanTeam = teamName.trim().ifBlank { "My Team" }
+        val resolved = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam(cleanTeam, gameTitle, customColorHex)
+        val effectiveConf = conferenceOrDiv.trim().ifBlank { resolved.conferenceOrDivision }
+
+        viewModelScope.launch {
+            prefsRepo.setActiveGame(gameTitle)
+            prefsRepo.setCustomTeamColorHex(customColorHex)
+            gameDayRepo.ensureOrSaveProgram(
+                gameTitle = gameTitle,
+                teamName = cleanTeam,
+                seasonYear = seasonYear.coerceIn(1990, 2099),
+                weekNumber = 1,
+                conferenceOrDivision = effectiveConf,
+                offensivePlaybook = "",
+                defensivePlaybook = ""
+            )
+
+            val existing = careerRepo.campaignsFlow.first().firstOrNull {
+                it.linkedSidelineGameName == gameTitle.name &&
+                    it.teamOrCharacterName.equals(cleanTeam, ignoreCase = true)
+            }
+            if (existing != null) {
+                careerRepo.saveCampaign(
+                    existing.copy(
+                        coachOrHandleName = coachName.ifBlank { existing.coachOrHandleName },
+                        currentSeasonYear = seasonYear.coerceIn(1990, 2099)
+                    )
+                )
+            } else {
+                careerRepo.saveCampaign(
+                    GamingCampaignEntity(
+                        campaignTitle = "$cleanTeam ${gameTitle.modeLabel}",
+                        gameName = gameTitle.shortLabel,
+                        linkedSidelineGameName = gameTitle.name,
+                        teamOrCharacterName = cleanTeam,
+                        coachOrHandleName = coachName,
+                        currentSeasonYear = seasonYear.coerceIn(1990, 2099),
+                        statusLabel = "ACTIVE"
+                    )
+                )
+            }
         }
     }
 
@@ -280,19 +333,21 @@ class CareerVaultViewModel(
                 else -> null
             } ?: return
 
+        val preset = com.sidelineiq.app.core.model.TeamCatalog.resolveTeam(campaign.teamOrCharacterName, targetGame)
         viewModelScope.launch {
             prefsRepo.setActiveGame(targetGame)
+            prefsRepo.setCustomTeamColorHex(0L)
             gameDayRepo.ensureOrSaveProgram(
                 gameTitle = targetGame,
                 teamName = campaign.teamOrCharacterName,
                 seasonYear = campaign.currentSeasonYear,
                 weekNumber = 1,
-                conferenceOrDivision = campaign.campaignTitle,
-                offensivePlaybook = "Custom",
-                defensivePlaybook = "Custom",
+                conferenceOrDivision = preset.conferenceOrDivision,
+                offensivePlaybook = "",
+                defensivePlaybook = "",
                 teamLogoPath = campaign.coverImagePath.ifBlank { null }
             )
-            bannerFlow.value = "Activated '${campaign.teamOrCharacterName}' (${targetGame.shortLabel}) on Live Sideline!"
+            bannerFlow.value = "Switched to ${campaign.teamOrCharacterName} (${targetGame.shortLabel})."
         }
     }
 

@@ -1,6 +1,10 @@
 package com.sidelineiq.app.feature.roster
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,9 +18,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -24,718 +33,728 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sidelineiq.app.core.designsystem.AlertCrimson
-import com.sidelineiq.app.core.designsystem.CfbEmerald
-import com.sidelineiq.app.core.designsystem.DdComparablePlayer
+import com.sidelineiq.app.core.designsystem.DynastyEmptyStateCard
+import com.sidelineiq.app.core.designsystem.DynastySectionHeader
 import com.sidelineiq.app.core.designsystem.DynastySegmentedPills
-import com.sidelineiq.app.core.designsystem.HudMutedText
-import com.sidelineiq.app.core.designsystem.MaddenElectricBlue
-import com.sidelineiq.app.core.designsystem.OledTrueBlack
-import com.sidelineiq.app.core.designsystem.SidelineCard
-import com.sidelineiq.app.core.designsystem.SidelineCardBorder
-import com.sidelineiq.app.core.designsystem.SidelineCardElevated
-import com.sidelineiq.app.core.designsystem.SidelineTextField
-import com.sidelineiq.app.core.designsystem.TacticalAmber
-import com.sidelineiq.app.core.designsystem.VisualStatBar
-import com.sidelineiq.app.core.media.SidelineTradingCardAvatar
+import com.sidelineiq.app.core.designsystem.LocalSportsPalette
+import com.sidelineiq.app.core.designsystem.SportsCard
+import com.sidelineiq.app.core.designsystem.SportsTextField
+import com.sidelineiq.app.core.media.SidelineMediaStore
 import com.sidelineiq.app.core.model.CapActionType
 import com.sidelineiq.app.core.model.GameTitle
 import com.sidelineiq.app.core.model.MaddenDevTrait
-import com.sidelineiq.app.core.model.NilRiskLevel
 import com.sidelineiq.app.data.local.entity.MaddenPlayerContractEntity
 import com.sidelineiq.app.data.local.entity.NilValuationEntity
-import com.sidelineiq.app.domain.madden27.MaddenCapAndDraftEngines
+import com.sidelineiq.app.data.local.entity.PlayerStatLineEntity
+import com.sidelineiq.app.feature.career.CareerVaultUiState
 import com.sidelineiq.app.feature.cfb27.CfbDynastyUiState
-import com.sidelineiq.app.feature.home.HeroMetricBox
 import com.sidelineiq.app.feature.madden27.MaddenFranchiseUiState
+import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
-private val POSITION_FILTER_GROUPS = listOf(
+private val POSITION_FILTERS = listOf(
     "All" to emptySet(),
     "QB" to setOf("QB"),
     "RB" to setOf("RB", "HB", "FB"),
     "WR / TE" to setOf("WR", "TE"),
-    "OL" to setOf("LT", "LG", "C", "RG", "RT", "OT", "OG", "OL"),
+    "OL" to setOf("LT", "LG", "C", "RG", "RT", "OT", "OG", "OL", "IOL"),
     "DL / EDGE" to setOf("EDGE", "DE", "LE", "RE", "DT", "DL"),
     "LB" to setOf("LB", "MLB", "LOLB", "ROLB", "OLB"),
-    "DB" to setOf("CB", "FS", "SS", "S", "DB")
+    "DB" to setOf("CB", "FS", "SS", "S", "DB"),
+    "K / P" to setOf("K", "P")
 )
 
-private val QUICK_POSITIONS = listOf("QB", "RB", "WR", "TE", "LT", "C", "RG", "RT", "EDGE", "DT", "LB", "CB", "FS", "SS")
+private val QUICK_POS_CHIPS = listOf("QB", "RB", "WR", "TE", "OT", "IOL", "EDGE", "DT", "LB", "CB", "S", "K")
+private val CFB_CLASS_CHIPS = listOf("FR", "RS FR", "SO", "JR", "SR", "RS SR")
+private val CFB_DEV_CHIPS = listOf("Normal", "Impact", "Star", "Elite")
+
+@Immutable
+private data class UnifiedRosterPlayer(
+    val key: String,
+    val name: String,
+    val position: String,
+    val classOrAge: String,
+    val overall: Int,
+    val devLabel: String,
+    val statSummary: String,
+    val photoPath: String,
+    val maddenContract: MaddenPlayerContractEntity? = null,
+    val cfbNil: NilValuationEntity? = null,
+    val statEntity: PlayerStatLineEntity? = null
+)
 
 /**
- * Tab 2 — Dynasty Dashboard Team Roster, Contracts/NIL, Visual Depth Chart & 3-Player Side-by-Side Comparison.
+ * Tab 3 — Unified Apple Sports / Sleeper Team Roster + Player Cards + Season Stats + Depth Chart.
+ * Eliminates the old split between Roster, NIL/Cap, and Vault Player Stats:
+ * every player lives in one clean card with Name, Pos, Yr/Age, OVR, Dev Trait, and Season Stats!
  */
 @Composable
 fun TeamRosterHubScreen(
     contentPadding: PaddingValues,
     activeGame: GameTitle,
+    seasonYear: Int,
     cfbState: CfbDynastyUiState,
     maddenState: MaddenFranchiseUiState,
+    careerState: CareerVaultUiState,
     onSaveMaddenBaseCap: (Double) -> Unit,
     onAddMaddenContract: (String, String, Int, Int, Int, MaddenDevTrait, Int, Double, Double, Double) -> Unit,
     onSelectMaddenCapMove: (MaddenPlayerContractEntity, CapActionType) -> Unit,
     onDeleteMaddenContract: (MaddenPlayerContractEntity) -> Unit,
     onAddCfbNilPlayer: (String, String, Boolean, String, Int, Int) -> Unit,
     onStepCfbNilOffer: (NilValuationEntity, Int) -> Unit,
-    onDeleteCfbNilPlayer: (NilValuationEntity) -> Unit
+    onDeleteCfbNilPlayer: (NilValuationEntity) -> Unit,
+    onSavePlayerStatLine: (PlayerStatLineEntity) -> Unit,
+    onDeletePlayerStatLine: (PlayerStatLineEntity) -> Unit
 ) {
-    val accent = MaterialTheme.colorScheme.primary
+    val palette = LocalSportsPalette.current
     var subTabIndex by rememberSaveable { mutableIntStateOf(0) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var posFilterIdx by rememberSaveable { mutableIntStateOf(0) }
 
-    var showAddPlayerSheet by rememberSaveable { mutableStateOf(false) }
-    var showBaseCapSheet by rememberSaveable { mutableStateOf(false) }
+    var showAddOrEditSheet by rememberSaveable { mutableStateOf(false) }
+    var editingPlayerKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCapConfigSheet by rememberSaveable { mutableStateOf(false) }
 
-    Column(
+    val compareKeys = remember { mutableStateListOf<String>() }
+
+    // Build Unified Roster merging Roster tables + Season Player Stat lines seamlessly!
+    val unifiedPlayers = remember(activeGame, cfbState.nilValuations, maddenState.contracts, careerState.playerStats) {
+        mergeUnifiedRoster(
+            activeGame = activeGame,
+            nilList = cfbState.nilValuations,
+            maddenList = maddenState.contracts,
+            statsList = careerState.playerStats.filter { !it.position.equals("TEAM", ignoreCase = true) }
+        )
+    }
+
+    val editingPlayer = remember(editingPlayerKey, unifiedPlayers) {
+        unifiedPlayers.firstOrNull { it.key == editingPlayerKey }
+    }
+
+    val filteredPlayers = remember(unifiedPlayers, searchQuery, posFilterIdx) {
+        val allowedPos = POSITION_FILTERS.getOrNull(posFilterIdx)?.second.orEmpty()
+        unifiedPlayers.filter { p ->
+            val posOk = allowedPos.isEmpty() || p.position.uppercase(Locale.US) in allowedPos
+            val searchOk = searchQuery.isBlank() ||
+                p.name.contains(searchQuery, ignoreCase = true) ||
+                p.position.contains(searchQuery, ignoreCase = true) ||
+                p.devLabel.contains(searchQuery, ignoreCase = true)
+            posOk && searchOk
+        }
+    }
+
+    val avgOvr = if (unifiedPlayers.isNotEmpty()) {
+        unifiedPlayers.map { it.overall }.average().roundToInt()
+    } else null
+
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .padding(contentPadding)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(contentPadding),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        DynastySegmentedPills(
-            options = listOf(
-                if (activeGame == GameTitle.MADDEN_27) "Roster & Cap" else "Roster & NIL",
-                "Depth Chart",
-                "Compare (3)"
-            ),
-            selectedIndex = subTabIndex,
-            onSelect = { subTabIndex = it }
-        )
-
-        // Clean Summary Banner
-        Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = SidelineCard,
-            border = BorderStroke(1.dp, SidelineCardBorder),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (activeGame == GameTitle.MADDEN_27) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HeroMetricBox("Base Cap", "\$${maddenState.baseCapSpaceMillions}M", Color.White, Modifier.weight(1f))
-                        HeroMetricBox(
-                            "Cap Moves",
-                            "${if (maddenState.projectedCapSavingsMillions >= 0) "+" else ""}\$${maddenState.projectedCapSavingsMillions}M",
-                            CfbEmerald,
-                            Modifier.weight(1f)
+        // Header Summary Card + "+ Add Player" CTA
+        item {
+            SportsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Team Roster & Stats",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
                         )
-                        HeroMetricBox(
-                            "Effective Cap",
-                            "\$${maddenState.effectiveCapSpaceMillions}M",
-                            if (maddenState.effectiveCapSpaceMillions >= 0) MaddenElectricBlue else AlertCrimson,
-                            Modifier.weight(1.1f)
+                        val subtitle = buildString {
+                            append("${unifiedPlayers.size} Players")
+                            if (avgOvr != null) append(" • $avgOvr Avg OVR")
+                            if (activeGame == GameTitle.MADDEN_27 && (maddenState.baseCapSpaceMillions > 0 || maddenState.contracts.isNotEmpty())) {
+                                append(" • \$${String.format(Locale.US, "%.1f", maddenState.effectiveCapSpaceMillions)}M Cap")
+                            }
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (activeGame == GameTitle.MADDEN_27) {
+                            OutlinedButton(
+                                onClick = { showCapConfigSheet = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, palette.hairline),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text("Cap", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                            }
+                        }
                         Button(
-                            onClick = { showAddPlayerSheet = true },
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(12.dp)
+                            onClick = {
+                                editingPlayerKey = null
+                                showAddOrEditSheet = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.teamAccent,
+                                contentColor = palette.onTeamAccent
+                            )
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text("Add Player", fontWeight = FontWeight.Bold)
                         }
-                        OutlinedButton(
-                            onClick = { showBaseCapSheet = true },
-                            modifier = Modifier.weight(1f).height(46.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, SidelineCardBorder)
-                        ) {
-                            Text("Set Cap Space", color = Color.White)
-                        }
-                    }
-                } else {
-                    val totalExpected = cfbState.nilValuations.sumOf { it.expectedNilThousands }
-                    val totalOffered = cfbState.nilValuations.sumOf { it.offeredNilThousands }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HeroMetricBox("Players", "${cfbState.nilValuations.size}", Color.White, Modifier.weight(1f))
-                        HeroMetricBox("Expected", "\$${totalExpected}K", HudMutedText, Modifier.weight(1f))
-                        HeroMetricBox("Offered", "\$${totalOffered}K", CfbEmerald, Modifier.weight(1f))
-                        HeroMetricBox(
-                            "Overpays",
-                            "${cfbState.floorInflationAlertsCount}",
-                            if (cfbState.floorInflationAlertsCount > 0) AlertCrimson else CfbEmerald,
-                            Modifier.weight(1f)
-                        )
-                    }
-                    Button(
-                        onClick = { showAddPlayerSheet = true },
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Add Roster / NIL Player", fontWeight = FontWeight.Bold)
                     }
                 }
             }
+        }
+
+        item {
+            DynastySegmentedPills(
+                options = listOf("Roster (${unifiedPlayers.size})", "Depth Chart", "Compare"),
+                selectedIndex = subTabIndex,
+                onSelect = { subTabIndex = it }
+            )
         }
 
         when (subTabIndex) {
+            // =========================================================================
+            // SUB-TAB 0: UNIFIED ROSTER + PLAYER STAT CARDS
+            // =========================================================================
             0 -> {
-                // ==================== ROSTER & CONTRACTS / NIL ====================
-                SidelineTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    label = "Search player name or position..."
-                )
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    POSITION_FILTER_GROUPS.forEachIndexed { idx, (label, _) ->
-                        val selected = posFilterIdx == idx
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) accent else SidelineCard)
-                                .border(1.dp, if (selected) accent else SidelineCardBorder, RoundedCornerShape(10.dp))
-                                .clickable { posFilterIdx = idx }
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White
-                            )
-                        }
-                    }
-                }
-
-                val allowedPos = POSITION_FILTER_GROUPS[posFilterIdx].second
-
-                if (activeGame == GameTitle.MADDEN_27) {
-                    val filtered = maddenState.contracts.filter { p ->
-                        (allowedPos.isEmpty() || p.position.uppercase(Locale.US) in allowedPos) &&
-                            (searchQuery.isBlank() ||
-                                p.fullName.contains(searchQuery, ignoreCase = true) ||
-                                p.position.contains(searchQuery, ignoreCase = true))
-                    }
-
-                    if (filtered.isEmpty()) {
-                        EmptyRosterPrompt(
-                            title = "Your Roster Is Empty",
-                            subtitle = "Tap 'Add Player' above or 'Scan TV' in the top bar to capture your Madden 27 roster and salary cap table."
+                if (unifiedPlayers.isEmpty()) {
+                    item {
+                        DynastyEmptyStateCard(
+                            title = "Add Your Players",
+                            subtitle = "Track each player's Position, Class/Age, OVR, Dev Trait, and Season Stats on one clean card — tap any card anytime to update stats.",
+                            ctaLabel = "+ Add First Player",
+                            onCtaClick = {
+                                editingPlayerKey = null
+                                showAddOrEditSheet = true
+                            }
                         )
                     }
-
-                    filtered.forEach { player ->
-                        val sim = MaddenCapAndDraftEngines.simulateCapMove(player)
-                        val cardBorder = when {
-                            player.plannedCapAction == CapActionType.TRADE -> TacticalAmber
-                            sim.isRegressionCliffAlert -> AlertCrimson.copy(alpha = 0.7f)
-                            else -> SidelineCardBorder
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = SidelineCard,
-                            border = BorderStroke(1.dp, cardBorder),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    SidelineTradingCardAvatar(
-                                        imagePath = "",
-                                        monogramText = "${player.overallRating}",
-                                        accentColor = accent,
-                                        size = 48.dp
+                } else {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            SportsTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                label = "Search player name, position, or dev trait..."
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                POSITION_FILTERS.forEachIndexed { idx, (label, _) ->
+                                    FilterChip(
+                                        selected = posFilterIdx == idx,
+                                        onClick = { posFilterIdx = idx },
+                                        label = { Text(label) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.teamAccent.copy(alpha = 0.15f),
+                                            selectedLabelColor = palette.teamAccent
+                                        )
                                     )
-                                    Column(modifier = Modifier.weight(1f)) {
+                                }
+                            }
+                        }
+                    }
+
+                    items(filteredPlayers, key = { it.key }) { player ->
+                        UnifiedPlayerCard(
+                            player = player,
+                            onClick = {
+                                editingPlayerKey = player.key
+                                showAddOrEditSheet = true
+                            }
+                        )
+                    }
+                }
+            }
+
+            // =========================================================================
+            // SUB-TAB 1: VISUAL POSITION DEPTH CHART
+            // =========================================================================
+            1 -> {
+                if (unifiedPlayers.isEmpty()) {
+                    item {
+                        DynastyEmptyStateCard(
+                            title = "Depth Chart Auto-Builds From Your Roster",
+                            subtitle = "Add players to your roster and Sideline IQ automatically organizes your #1, #2, and #3 depth slots across Offense, Defense, and Special Teams.",
+                            ctaLabel = "+ Add Player",
+                            onCtaClick = {
+                                editingPlayerKey = null
+                                showAddOrEditSheet = true
+                            }
+                        )
+                    }
+                } else {
+                    val groups = POSITION_FILTERS.drop(1) // Skip "All"
+                    items(groups, key = { it.first }) { (groupTitle, posSet) ->
+                        val groupPlayers = unifiedPlayers
+                            .filter { it.position.uppercase(Locale.US) in posSet }
+                            .sortedByDescending { it.overall }
+                        if (groupPlayers.isNotEmpty()) {
+                            SportsCard {
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = groupTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = palette.teamAccent
+                                    )
+                                    groupPlayers.forEachIndexed { idx, p ->
+                                        if (idx > 0) HorizontalDivider(color = palette.hairline)
                                         Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    editingPlayerKey = p.key
+                                                    showAddOrEditSheet = true
+                                                },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = player.fullName,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                color = Color.White
-                                            )
-                                            if (player.plannedCapAction == CapActionType.TRADE) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(TacticalAmber.copy(alpha = 0.2f))
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = if (idx == 0) palette.teamAccent.copy(alpha = 0.14f) else palette.surfaceMuted
                                                 ) {
                                                     Text(
-                                                        text = "Trade Block",
+                                                        text = "#${idx + 1}",
                                                         style = MaterialTheme.typography.labelSmall,
                                                         fontWeight = FontWeight.Bold,
-                                                        color = TacticalAmber
+                                                        color = if (idx == 0) palette.teamAccent else palette.textSecondary,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                                Column {
+                                                    Text(
+                                                        text = p.name,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = if (idx == 0) FontWeight.Bold else FontWeight.Medium,
+                                                        color = palette.textPrimary
+                                                    )
+                                                    Text(
+                                                        text = listOf(p.position, p.classOrAge, p.devLabel)
+                                                            .filter { it.isNotBlank() }
+                                                            .joinToString(" • "),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = palette.textSecondary
                                                     )
                                                 }
                                             }
-                                        }
-                                        Text(
-                                            text = "${player.position}${player.depthOrder} • Age ${player.age} • ${player.devTrait.label} • ${player.contractYearsLeft} yr left",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = HudMutedText
-                                        )
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "\$${sim.projectedNewCapHitMillions}M",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = CfbEmerald
-                                        )
-                                        IconButton(
-                                            onClick = { onDeleteMaddenContract(player) },
-                                            modifier = Modifier.height(28.dp)
-                                        ) {
-                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = HudMutedText)
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    CapActionType.entries.forEach { action ->
-                                        val chosen = player.plannedCapAction == action
-                                        val shortLabel = when (action) {
-                                            CapActionType.KEEP -> "Keep"
-                                            CapActionType.RESTRUCTURE -> "Restructure"
-                                            CapActionType.EXTEND -> "Extend"
-                                            CapActionType.TRADE -> "Trade Block"
-                                            CapActionType.PRE_JUNE1_CUT -> "Cut"
-                                            CapActionType.POST_JUNE1_CUT -> "June 1 Cut"
-                                        }
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(9.dp))
-                                                .background(if (chosen) accent else OledTrueBlack)
-                                                .border(1.dp, if (chosen) accent else SidelineCardBorder, RoundedCornerShape(9.dp))
-                                                .clickable { onSelectMaddenCapMove(player, action) }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text(
-                                                text = shortLabel,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = if (chosen) FontWeight.Bold else FontWeight.Normal,
-                                                color = if (chosen) MaterialTheme.colorScheme.onPrimary else Color.White
-                                            )
+                                            OverallRatingPill(overall = p.overall)
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                } else {
-                    val filteredNil = cfbState.nilValuations.filter { p ->
-                        (allowedPos.isEmpty() || p.position.uppercase(Locale.US) in allowedPos) &&
-                            (searchQuery.isBlank() ||
-                                p.athleteName.contains(searchQuery, ignoreCase = true) ||
-                                p.position.contains(searchQuery, ignoreCase = true))
-                    }
+                }
+            }
 
-                    if (filteredNil.isEmpty()) {
-                        EmptyRosterPrompt(
-                            title = "No Roster / NIL Players Added Yet",
-                            subtitle = "Tap 'Add Roster / NIL Player' above to track returning starters, transfer targets, and NIL offers."
+            // =========================================================================
+            // SUB-TAB 2: CLEAN SIDE-BY-SIDE PLAYER COMPARE
+            // =========================================================================
+            2 -> {
+                if (unifiedPlayers.size < 2) {
+                    item {
+                        DynastyEmptyStateCard(
+                            title = "Add At Least 2 Players to Compare",
+                            subtitle = "Compare position battles, OVR ratings, development traits, and season production side by side.",
+                            ctaLabel = "+ Add Player",
+                            onCtaClick = {
+                                editingPlayerKey = null
+                                showAddOrEditSheet = true
+                            }
                         )
                     }
+                } else {
+                    val activeCompare = unifiedPlayers.filter { it.key in compareKeys }
+                        .ifEmpty { unifiedPlayers.take(minOf(3, unifiedPlayers.size)) }
 
-                    filteredNil.forEach { item ->
-                        val riskAccent = when (item.riskLevel) {
-                            NilRiskLevel.SAFE -> CfbEmerald
-                            NilRiskLevel.CAUTION -> TacticalAmber
-                            NilRiskLevel.FLOOR_INFLATION_ALERT -> AlertCrimson
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DynastySectionHeader(
+                                title = "Select Up to 3 Players",
+                                trailingText = if (compareKeys.isNotEmpty()) "Reset" else null,
+                                onTrailingClick = if (compareKeys.isNotEmpty()) ({ compareKeys.clear() }) else null
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                unifiedPlayers.forEach { p ->
+                                    val selected = p.key in compareKeys
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            if (selected) compareKeys.remove(p.key)
+                                            else if (compareKeys.size < 3) compareKeys.add(p.key)
+                                        },
+                                        label = { Text("${p.name} (${p.overall})") }
+                                    )
+                                }
+                            }
                         }
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = SidelineCard,
-                            border = BorderStroke(1.dp, riskAccent.copy(alpha = 0.6f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    }
+
+                    item {
+                        SportsCard {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    SidelineTradingCardAvatar(
-                                        imagePath = "",
-                                        monogramText = item.overallOrStarLabel.take(3),
-                                        accentColor = riskAccent,
-                                        size = 48.dp
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.athleteName,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = Color.White
-                                        )
-                                        Text(
-                                            text = "${item.position} • ${if (item.isReturningPlayer) "Returning Starter" else "Portal / Recruit"} • ${item.riskLevel.label}",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = HudMutedText
-                                        )
-                                    }
-                                    IconButton(onClick = { onDeleteCfbNilPlayer(item) }) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = HudMutedText)
+                                    activeCompare.forEach { p ->
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            PlayerAvatarCircle(photoPath = p.photoPath, position = p.position, size = 44)
+                                            Text(
+                                                text = p.name,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                            OverallRatingPill(overall = p.overall)
+                                        }
                                     }
                                 }
-                                VisualStatBar(
-                                    label = "Expected \$${item.expectedNilThousands}K",
-                                    valueLabel = "Offered \$${item.offeredNilThousands}K",
-                                    fraction = (item.offeredNilThousands.toFloat() / item.expectedNilThousands.coerceAtLeast(1).toFloat()).coerceIn(0.1f, 1f),
-                                    barColor = riskAccent
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    OutlinedButton(
-                                        onClick = { onStepCfbNilOffer(item, -25) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("−\$25K") }
-                                    Button(
-                                        onClick = { onStepCfbNilOffer(item, 25) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) { Text("+\$25K") }
-                                }
+                                HorizontalDivider(color = palette.hairline)
+                                CompareMetricRow("Position", activeCompare.map { it.position })
+                                CompareMetricRow("Yr / Age", activeCompare.map { it.classOrAge.ifBlank { "-" } })
+                                CompareMetricRow("Dev Trait", activeCompare.map { it.devLabel })
+                                CompareMetricRow("Stats", activeCompare.map { it.statSummary.ifBlank { "No stats" } })
                             }
                         }
                     }
                 }
-            }
-
-            1 -> {
-                // ==================== VISUAL POSITION-SLOT DEPTH CHART ====================
-                val depthGroups = listOf(
-                    "Quarterbacks (QB)" to setOf("QB"),
-                    "Running Backs (RB / FB)" to setOf("RB", "HB", "FB"),
-                    "Receivers & Tight Ends (WR / TE)" to setOf("WR", "TE"),
-                    "Offensive Line (LT / LG / C / RG / RT)" to setOf("LT", "LG", "C", "RG", "RT", "OT", "OG", "OL"),
-                    "Defensive Line & Edge" to setOf("EDGE", "DE", "LE", "RE", "DT", "DL"),
-                    "Linebackers (LB)" to setOf("LB", "MLB", "LOLB", "ROLB", "OLB"),
-                    "Secondary (CB / FS / SS)" to setOf("CB", "FS", "SS", "S", "DB")
-                )
-
-                depthGroups.forEach { (groupTitle, posSet) ->
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = SidelineCard,
-                        border = BorderStroke(1.dp, SidelineCardBorder),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(
-                                text = groupTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = accent
-                            )
-                            if (activeGame == GameTitle.MADDEN_27) {
-                                val slots = maddenState.contracts
-                                    .filter { it.position.uppercase(Locale.US) in posSet }
-                                    .sortedWith(compareBy<MaddenPlayerContractEntity> { it.depthOrder }.thenByDescending { it.overallRating })
-
-                                if (slots.isEmpty()) {
-                                    Text("No players added at this position yet.", style = MaterialTheme.typography.bodyMedium, color = HudMutedText)
-                                } else {
-                                    slots.forEachIndexed { idx, p ->
-                                        DepthSlotRow(
-                                            rankBadge = "#${idx + 1}",
-                                            name = p.fullName,
-                                            position = p.position,
-                                            ratingBadge = "${p.overallRating} OVR",
-                                            detail = "${p.devTrait.label} • \$${((p.baseSalaryMillions + p.proratedBonusMillions) * 10).toInt() / 10.0}M"
-                                        )
-                                    }
-                                }
-                            } else {
-                                val slots = cfbState.nilValuations
-                                    .filter { it.position.uppercase(Locale.US) in posSet }
-                                    .sortedByDescending { it.offeredNilThousands }
-
-                                if (slots.isEmpty()) {
-                                    Text("No players added at this position yet.", style = MaterialTheme.typography.bodyMedium, color = HudMutedText)
-                                } else {
-                                    slots.forEachIndexed { idx, p ->
-                                        DepthSlotRow(
-                                            rankBadge = "#${idx + 1}",
-                                            name = p.athleteName,
-                                            position = p.position,
-                                            ratingBadge = p.overallOrStarLabel,
-                                            detail = "\$${p.offeredNilThousands}K NIL"
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            2 -> {
-                // ==================== SPACIOUS 3-PLAYER SIDE-BY-SIDE COMPARE ====================
-                val candidates: List<DdComparablePlayer> = if (activeGame == GameTitle.MADDEN_27) {
-                    maddenState.contracts.map { c ->
-                        val capHit = ((c.baseSalaryMillions + c.proratedBonusMillions) * 10.0).toInt() / 10.0
-                        DdComparablePlayer(
-                            idKey = "nfl_${c.id}",
-                            fullName = c.fullName,
-                            positionTag = c.position,
-                            badgeMonogram = "${c.overallRating}",
-                            metric1Label = "Overall",
-                            metric1Numeric = c.overallRating.toDouble(),
-                            metric1Display = "${c.overallRating}",
-                            metric2Label = "Cap Hit",
-                            metric2Numeric = capHit,
-                            metric2Display = "\$${capHit}M",
-                            metric3Label = "Age",
-                            metric3Numeric = (45 - c.age).toDouble(),
-                            metric3Display = "${c.age} yrs",
-                            higherMetric2IsBetter = false
-                        )
-                    }
-                } else {
-                    cfbState.nilValuations.map { n ->
-                        DdComparablePlayer(
-                            idKey = "nil_${n.id}",
-                            fullName = n.athleteName,
-                            positionTag = n.position,
-                            badgeMonogram = n.overallOrStarLabel.take(3),
-                            metric1Label = "Rating",
-                            metric1Numeric = n.overallOrStarLabel.filter { it.isDigit() }.toDoubleOrNull() ?: 80.0,
-                            metric1Display = n.overallOrStarLabel,
-                            metric2Label = "Offered NIL",
-                            metric2Numeric = n.offeredNilThousands.toDouble(),
-                            metric2Display = "\$${n.offeredNilThousands}K",
-                            metric3Label = "Expected",
-                            metric3Numeric = n.expectedNilThousands.toDouble(),
-                            metric3Display = "\$${n.expectedNilThousands}K",
-                            higherMetric2IsBetter = false
-                        )
-                    }
-                }
-
-                FullScreenThreePlayerCompareSection(
-                    candidates = candidates,
-                    accentColor = accent
-                )
             }
         }
     }
 
-    // ==================== EFFORTLESS ADD PLAYER BOTTOM SHEET ====================
-    if (showAddPlayerSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        var name by remember { mutableStateOf("") }
-        var pos by remember { mutableStateOf("QB") }
-        var ovr by remember { mutableStateOf("85") }
-        var age by remember { mutableStateOf("24") }
-        var dev by remember { mutableStateOf(MaddenDevTrait.STAR) }
-        var capM by remember { mutableStateOf("12.0") }
-        var years by remember { mutableStateOf("3") }
-        var expectedK by remember { mutableStateOf("250") }
-        var offeredK by remember { mutableStateOf("250") }
-        var isReturning by remember { mutableStateOf(true) }
+    if (showAddOrEditSheet) {
+        UnifiedPlayerEditorSheet(
+            activeGame = activeGame,
+            seasonYear = seasonYear,
+            existing = editingPlayer,
+            activeCampaign = careerState.campaigns.firstOrNull { it.linkedSidelineGameName == activeGame.name },
+            onDismiss = { showAddOrEditSheet = false },
+            onSave = { name, pos, classOrAge, ovr, devLabel, photoPath, passYds, passTd, ints, rushYds, rushTd, rec, recYds, recTd, tkl, sacksDouble, defInt, capSalaryM, capYears, capAction, nilOfferK ->
+                if (activeGame == GameTitle.MADDEN_27) {
+                    val devEnum = when {
+                        devLabel.contains("X-Factor", ignoreCase = true) || devLabel.contains("Elite", ignoreCase = true) -> MaddenDevTrait.X_FACTOR
+                        devLabel.contains("Superstar", ignoreCase = true) -> MaddenDevTrait.SUPERSTAR
+                        devLabel.contains("Star", ignoreCase = true) || devLabel.contains("Impact", ignoreCase = true) -> MaddenDevTrait.STAR
+                        else -> MaddenDevTrait.NORMAL
+                    }
+                    editingPlayer?.maddenContract?.let { old -> onDeleteMaddenContract(old) }
+                    onAddMaddenContract(
+                        name,
+                        pos,
+                        1,
+                        classOrAge.filter { it.isDigit() }.toIntOrNull() ?: 23,
+                        ovr,
+                        devEnum,
+                        capYears,
+                        capSalaryM,
+                        0.0,
+                        0.0
+                    )
+                } else {
+                    editingPlayer?.cfbNil?.let { old -> onDeleteCfbNilPlayer(old) }
+                    val metaLabel = "$ovr OVR • $classOrAge • $devLabel"
+                    onAddCfbNilPlayer(
+                        name,
+                        pos,
+                        !classOrAge.equals("FR", ignoreCase = true),
+                        metaLabel,
+                        nilOfferK,
+                        nilOfferK
+                    )
+                }
 
-        ModalBottomSheet(
-            onDismissRequest = { showAddPlayerSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
+                // Always save/sync unified Season PlayerStatLineEntity so Leaders, Roster, and Spreadsheets stay 100% unified!
+                val camp = careerState.campaigns.firstOrNull { it.linkedSidelineGameName == activeGame.name }
+                val existingStat = editingPlayer?.statEntity
+                val hasAnyStat = passYds > 0 || passTd > 0 || ints > 0 || rushYds > 0 || rushTd > 0 ||
+                    rec > 0 || recYds > 0 || recTd > 0 || tkl > 0 || sacksDouble > 0.0 || defInt > 0 ||
+                    photoPath.isNotBlank() || existingStat != null
+
+                if (hasAnyStat || activeGame == GameTitle.CFB_27) {
+                    onSavePlayerStatLine(
+                        PlayerStatLineEntity(
+                            id = existingStat?.id ?: 0L,
+                            campaignId = existingStat?.campaignId ?: camp?.id,
+                            campaignTag = existingStat?.campaignTag?.ifBlank { camp?.campaignTitle.orEmpty() }
+                                ?: camp?.campaignTitle.orEmpty(),
+                            seasonYear = seasonYear,
+                            scopeLabel = "Season",
+                            playerName = name,
+                            position = pos,
+                            classOrAgeLabel = classOrAge,
+                            gamesPlayed = existingStat?.gamesPlayed ?: 1,
+                            passCompletions = existingStat?.passCompletions ?: 0,
+                            passAttempts = existingStat?.passAttempts ?: 0,
+                            passYards = passYds,
+                            passTouchdowns = passTd,
+                            interceptionsThrown = ints,
+                            rushAttempts = existingStat?.rushAttempts ?: 0,
+                            rushYards = rushYds,
+                            rushTouchdowns = rushTd,
+                            receptions = rec,
+                            receivingYards = recYds,
+                            receivingTouchdowns = recTd,
+                            totalTackles = tkl,
+                            tacklesForLoss = existingStat?.tacklesForLoss ?: 0,
+                            sacksTenths = (sacksDouble * 10.0).roundToInt(),
+                            defensiveInterceptions = defInt,
+                            honorsOrNotes = "$ovr OVR • $devLabel",
+                            photoPath = photoPath
+                        )
+                    )
+                }
+
+                if (activeGame == GameTitle.MADDEN_27 && editingPlayer?.maddenContract != null && capAction != CapActionType.KEEP) {
+                    onSelectMaddenCapMove(editingPlayer.maddenContract, capAction)
+                }
+                showAddOrEditSheet = false
+            },
+            onDelete = {
+                editingPlayer?.maddenContract?.let(onDeleteMaddenContract)
+                editingPlayer?.cfbNil?.let(onDeleteCfbNilPlayer)
+                editingPlayer?.statEntity?.let(onDeletePlayerStatLine)
+                showAddOrEditSheet = false
+            }
+        )
+    }
+
+    if (showCapConfigSheet) {
+        MaddenCapQuickSheet(
+            currentCapM = maddenState.baseCapSpaceMillions,
+            onDismiss = { showCapConfigSheet = false },
+            onSave = {
+                onSaveMaddenBaseCap(it)
+                showCapConfigSheet = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun UnifiedPlayerCard(
+    player: UnifiedRosterPlayer,
+    onClick: () -> Unit
+) {
+    val palette = LocalSportsPalette.current
+    SportsCard(onClick = onClick, contentPadding = 14.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
+            PlayerAvatarCircle(photoPath = player.photoPath, position = player.position, size = 48)
+
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                Text(
-                    text = if (activeGame == GameTitle.MADDEN_27) "Add Player to Roster" else "Add Roster / NIL Player",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White
-                )
-
-                SidelineTextField(value = name, onValueChange = { name = it }, label = "Player Name")
-
-                Text("Position", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
                 Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    QUICK_POSITIONS.forEach { p ->
-                        val selected = pos == p
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) accent else SidelineCard)
-                                .border(1.dp, if (selected) accent else SidelineCardBorder, RoundedCornerShape(10.dp))
-                                .clickable { pos = p }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = p,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White
-                            )
-                        }
-                    }
+                    Text(
+                        text = player.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-
-                if (activeGame == GameTitle.MADDEN_27) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SidelineTextField(value = ovr, onValueChange = { ovr = it }, label = "Overall (40–99)", isNumeric = true, modifier = Modifier.weight(1f))
-                        SidelineTextField(value = age, onValueChange = { age = it }, label = "Age", isNumeric = true, modifier = Modifier.weight(1f))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SidelineTextField(value = capM, onValueChange = { capM = it }, label = "Cap Hit (\$M)", isNumeric = true, modifier = Modifier.weight(1f))
-                        SidelineTextField(value = years, onValueChange = { years = it }, label = "Years Left", isNumeric = true, modifier = Modifier.weight(1f))
-                    }
-                    Text("Development Trait", style = MaterialTheme.typography.labelMedium, color = HudMutedText)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        MaddenDevTrait.entries.forEach { d ->
-                            val selected = dev == d
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) MaddenElectricBlue else SidelineCard)
-                                    .clickable { dev = d }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = d.label,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = if (selected) Color(0xFF041827) else Color.White,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-                    Button(
-                        onClick = {
-                            val totalCap = capM.toDoubleOrNull() ?: 8.0
-                            val base = ((totalCap * 0.7) * 10).toInt() / 10.0
-                            val bonus = (((totalCap - base).coerceAtLeast(0.0)) * 10).toInt() / 10.0
-                            onAddMaddenContract(
-                                name.ifBlank { "Roster Player" },
-                                pos,
-                                1,
-                                age.toIntOrNull() ?: 25,
-                                ovr.toIntOrNull() ?: 82,
-                                dev,
-                                years.toIntOrNull() ?: 2,
-                                base,
-                                bonus,
-                                bonus * 2.0
-                            )
-                            showAddPlayerSheet = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Save Player", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                } else {
-                    SidelineTextField(value = ovr, onValueChange = { ovr = it }, label = "Overall or Star Rating (e.g. 90 OVR or 5★)")
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SidelineTextField(value = expectedK, onValueChange = { expectedK = it }, label = "Expected NIL (\$K)", isNumeric = true, modifier = Modifier.weight(1f))
-                        SidelineTextField(value = offeredK, onValueChange = { offeredK = it }, label = "Offered NIL (\$K)", isNumeric = true, modifier = Modifier.weight(1f))
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Returning Roster Starter", style = MaterialTheme.typography.bodyLarge, color = Color.White)
-                        Switch(checked = isReturning, onCheckedChange = { isReturning = it })
-                    }
-                    Button(
-                        onClick = {
-                            onAddCfbNilPlayer(
-                                name.ifBlank { "Dynasty Player" },
-                                pos,
-                                isReturning,
-                                ovr.ifBlank { "85" },
-                                expectedK.toIntOrNull() ?: 200,
-                                offeredK.toIntOrNull() ?: 200
-                            )
-                            showAddPlayerSheet = false
-                        },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Text("Save Player", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = listOf(player.position, player.classOrAge, player.devLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • "),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textSecondary
+                )
+                Text(
+                    text = player.statSummary.ifBlank { "Tap to log season stats or edit rating" },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = if (player.statSummary.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (player.statSummary.isNotBlank()) palette.teamAccent else palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
+
+            OverallRatingPill(overall = player.overall)
         }
     }
+}
 
-    if (showBaseCapSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        var capInput by remember { mutableStateOf(maddenState.baseCapSpaceMillions.toString()) }
-        ModalBottomSheet(
-            onDismissRequest = { showBaseCapSheet = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
+@Composable
+private fun OverallRatingPill(overall: Int) {
+    val palette = LocalSportsPalette.current
+    val pillBg = when {
+        overall >= 90 -> palette.teamAccent
+        overall >= 82 -> palette.winGreen.copy(alpha = 0.14f)
+        else -> palette.surfaceMuted
+    }
+    val pillText = when {
+        overall >= 90 -> palette.onTeamAccent
+        overall >= 82 -> palette.winGreen
+        else -> palette.textPrimary
+    }
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = pillBg,
+        border = if (overall < 82) BorderStroke(1.dp, palette.hairline) else null
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("Set Base Salary Cap Space", style = MaterialTheme.typography.headlineMedium, color = Color.White)
-                SidelineTextField(value = capInput, onValueChange = { capInput = it }, label = "Available Cap Space (\$ Millions)", isNumeric = true)
-                Button(
-                    onClick = {
-                        onSaveMaddenBaseCap(capInput.toDoubleOrNull() ?: 0.0)
-                        showBaseCapSheet = false
-                    },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    shape = RoundedCornerShape(14.dp)
+            Text(
+                text = "$overall",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = pillText
+            )
+            Text(
+                text = "OVR",
+                style = MaterialTheme.typography.labelSmall,
+                color = pillText.copy(alpha = 0.8f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayerAvatarCircle(
+    photoPath: String,
+    position: String,
+    size: Int
+) {
+    val palette = LocalSportsPalette.current
+    val bmpState = produceState<ImageBitmap?>(initialValue = null, key1 = photoPath) {
+        value = if (photoPath.isNotBlank()) SidelineMediaStore.loadSavedImageBitmap(photoPath) else null
+    }
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(palette.teamAccent.copy(alpha = 0.12f))
+            .border(1.dp, palette.teamAccent.copy(alpha = 0.35f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        val bmp = bmpState.value
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = position,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = position.take(4).uppercase(Locale.US),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.teamAccent
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompareMetricRow(
+    label: String,
+    values: List<String>
+) {
+    val palette = LocalSportsPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = label.uppercase(Locale.US),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = palette.textSecondary
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            values.forEach { v ->
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.surfaceMuted,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Text("Save Cap Space", fontWeight = FontWeight.Bold)
+                    Text(
+                        text = v,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.textPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+                    )
                 }
             }
         }
@@ -743,216 +762,513 @@ fun TeamRosterHubScreen(
 }
 
 @Composable
-private fun DepthSlotRow(
-    rankBadge: String,
-    name: String,
-    position: String,
-    ratingBadge: String,
-    detail: String
+private fun UnifiedPlayerEditorSheet(
+    activeGame: GameTitle,
+    seasonYear: Int,
+    existing: UnifiedRosterPlayer?,
+    activeCampaign: com.sidelineiq.app.data.local.entity.GamingCampaignEntity?,
+    onDismiss: () -> Unit,
+    onSave: (
+        name: String,
+        pos: String,
+        classOrAge: String,
+        ovr: Int,
+        devLabel: String,
+        photoPath: String,
+        passYds: Int,
+        passTd: Int,
+        ints: Int,
+        rushYds: Int,
+        rushTd: Int,
+        rec: Int,
+        recYds: Int,
+        recTd: Int,
+        tkl: Int,
+        sacksDouble: Double,
+        defInt: Int,
+        capSalaryM: Double,
+        capYears: Int,
+        capAction: CapActionType,
+        nilOfferK: Int
+    ) -> Unit,
+    onDelete: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(OledTrueBlack)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                text = rankBadge,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = TacticalAmber
-            )
-            Column {
-                Text(text = "$position • $name", style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Text(text = detail, style = MaterialTheme.typography.labelMedium, color = HudMutedText)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val palette = LocalSportsPalette.current
+
+    var name by rememberSaveable { mutableStateOf(existing?.name.orEmpty()) }
+    var pos by rememberSaveable { mutableStateOf(existing?.position ?: "QB") }
+    var classOrAge by rememberSaveable {
+        mutableStateOf(
+            existing?.classOrAge?.ifBlank { if (activeGame == GameTitle.MADDEN_27) "24 yrs" else "JR" }
+                ?: if (activeGame == GameTitle.MADDEN_27) "24 yrs" else "JR"
+        )
+    }
+    var ovrText by rememberSaveable { mutableStateOf((existing?.overall ?: 82).toString()) }
+    var devLabel by rememberSaveable {
+        mutableStateOf(
+            existing?.devLabel ?: if (activeGame == GameTitle.MADDEN_27) "Star" else "Star"
+        )
+    }
+    var photoPath by rememberSaveable { mutableStateOf(existing?.photoPath.orEmpty()) }
+
+    val st = existing?.statEntity
+    var passYds by rememberSaveable { mutableStateOf(st?.passYards?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var passTd by rememberSaveable { mutableStateOf(st?.passTouchdowns?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var ints by rememberSaveable { mutableStateOf(st?.interceptionsThrown?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var rushYds by rememberSaveable { mutableStateOf(st?.rushYards?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var rushTd by rememberSaveable { mutableStateOf(st?.rushTouchdowns?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var rec by rememberSaveable { mutableStateOf(st?.receptions?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var recYds by rememberSaveable { mutableStateOf(st?.receivingYards?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var recTd by rememberSaveable { mutableStateOf(st?.receivingTouchdowns?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var tkl by rememberSaveable { mutableStateOf(st?.totalTackles?.takeIf { it > 0 }?.toString().orEmpty()) }
+    var sacks by rememberSaveable {
+        mutableStateOf(
+            st?.sacksTenths?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.1f", it / 10.0) }.orEmpty()
+        )
+    }
+    var defInt by rememberSaveable { mutableStateOf(st?.defensiveInterceptions?.takeIf { it > 0 }?.toString().orEmpty()) }
+
+    var showOptionalContractOrNil by rememberSaveable { mutableStateOf(false) }
+    var salaryM by rememberSaveable {
+        mutableStateOf(existing?.maddenContract?.baseSalaryMillions?.toString() ?: "4.5")
+    }
+    var yearsLeft by rememberSaveable {
+        mutableStateOf((existing?.maddenContract?.contractYearsLeft ?: 3).toString())
+    }
+    var capAction by rememberSaveable {
+        mutableStateOf(existing?.maddenContract?.plannedCapAction ?: CapActionType.KEEP)
+    }
+    var nilOfferK by rememberSaveable {
+        mutableStateOf((existing?.cfbNil?.offeredNilThousands ?: 0).takeIf { it > 0 }?.toString().orEmpty())
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                SidelineMediaStore.importPickerPhotoToInternalMedia(context, uri, "player_headshot")?.let {
+                    photoPath = it
+                }
             }
         }
-        Box(
+    }
+
+    val devChoices = if (activeGame == GameTitle.MADDEN_27) {
+        listOf("Normal", "Star", "Superstar", "X-Factor")
+    } else {
+        CFB_DEV_CHIPS
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
+        Column(
             modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(SidelineCardElevated)
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(text = ratingBadge, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = CfbEmerald)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.clickable {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                    ) {
+                        PlayerAvatarCircle(photoPath = photoPath, position = pos, size = 50)
+                    }
+                    Column {
+                        Text(
+                            text = if (existing == null) "Add Player" else existing.name,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = "Tap circle to add player photo",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+                if (existing != null) {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Player", tint = palette.lossRed)
+                    }
+                }
+            }
+
+            // Position Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                QUICK_POS_CHIPS.forEach { p ->
+                    FilterChip(
+                        selected = pos.equals(p, ignoreCase = true),
+                        onClick = { pos = p },
+                        label = { Text(p) }
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SportsTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = "Player Name",
+                    modifier = Modifier.weight(1.5f)
+                )
+                SportsTextField(
+                    value = ovrText,
+                    onValueChange = { ovrText = it },
+                    label = "OVR",
+                    isNumeric = true,
+                    modifier = Modifier.weight(0.7f)
+                )
+            }
+
+            if (activeGame == GameTitle.CFB_27) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    CFB_CLASS_CHIPS.forEach { cls ->
+                        FilterChip(
+                            selected = classOrAge.equals(cls, ignoreCase = true),
+                            onClick = { classOrAge = cls },
+                            label = { Text(cls) }
+                        )
+                    }
+                }
+            } else {
+                SportsTextField(
+                    value = classOrAge,
+                    onValueChange = { classOrAge = it },
+                    label = "Age (e.g. 24 yrs)"
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                devChoices.forEach { dev ->
+                    FilterChip(
+                        selected = devLabel.equals(dev, ignoreCase = true),
+                        onClick = { devLabel = dev },
+                        label = { Text(dev) }
+                    )
+                }
+            }
+
+            HorizontalDivider(color = palette.hairline)
+
+            // Position-aware Season Stats Section right inside the same Player Card!
+            Text(
+                text = "$seasonYear Season Stats",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = palette.textPrimary
+            )
+
+            val upperPos = pos.uppercase(Locale.US)
+            val isDefensive = upperPos in setOf("EDGE", "DE", "LE", "RE", "DT", "DL", "LB", "MLB", "LOLB", "ROLB", "OLB", "CB", "FS", "SS", "S", "DB")
+
+            if (upperPos == "QB") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SportsTextField(value = passYds, onValueChange = { passYds = it }, label = "Pass Yds", isNumeric = true, modifier = Modifier.weight(1f))
+                    SportsTextField(value = passTd, onValueChange = { passTd = it }, label = "Pass TD", isNumeric = true, modifier = Modifier.weight(1f))
+                    SportsTextField(value = ints, onValueChange = { ints = it }, label = "INT", isNumeric = true, modifier = Modifier.weight(0.8f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SportsTextField(value = rushYds, onValueChange = { rushYds = it }, label = "Rush Yds", isNumeric = true, modifier = Modifier.weight(1f))
+                    SportsTextField(value = rushTd, onValueChange = { rushTd = it }, label = "Rush TD", isNumeric = true, modifier = Modifier.weight(1f))
+                }
+            } else if (isDefensive) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SportsTextField(value = tkl, onValueChange = { tkl = it }, label = "Tackles", isNumeric = true, modifier = Modifier.weight(1f))
+                    SportsTextField(value = sacks, onValueChange = { sacks = it }, label = "Sacks", isNumeric = true, modifier = Modifier.weight(1f))
+                    SportsTextField(value = defInt, onValueChange = { defInt = it }, label = "INT", isNumeric = true, modifier = Modifier.weight(0.8f))
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SportsTextField(value = rushYds, onValueChange = { rushYds = it }, label = "Rush Yds", isNumeric = true, modifier = Modifier.weight(1f))
+                    SportsTextField(value = rushTd, onValueChange = { rushTd = it }, label = "Rush TD", isNumeric = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SportsTextField(value = rec, onValueChange = { rec = it }, label = "Rec", isNumeric = true, modifier = Modifier.weight(0.8f))
+                    SportsTextField(value = recYds, onValueChange = { recYds = it }, label = "Rec Yds", isNumeric = true, modifier = Modifier.weight(1f))
+                    SportsTextField(value = recTd, onValueChange = { recTd = it }, label = "Rec TD", isNumeric = true, modifier = Modifier.weight(0.8f))
+                }
+            }
+
+            // Optional collapsible Contract / NIL Details
+            TextButton(
+                onClick = { showOptionalContractOrNil = !showOptionalContractOrNil },
+                contentPadding = PaddingValues(0.dp)
+            ) {
+                Text(
+                    text = if (showOptionalContractOrNil) {
+                        "Hide Optional ${if (activeGame == GameTitle.MADDEN_27) "Contract" else "NIL"} Details"
+                    } else {
+                        "+ Optional ${if (activeGame == GameTitle.MADDEN_27) "Contract & Cap" else "NIL"} Details"
+                    },
+                    color = palette.textSecondary
+                )
+            }
+
+            if (showOptionalContractOrNil) {
+                if (activeGame == GameTitle.MADDEN_27) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SportsTextField(value = salaryM, onValueChange = { salaryM = it }, label = "Salary (\$M)", isNumeric = true, modifier = Modifier.weight(1f))
+                        SportsTextField(value = yearsLeft, onValueChange = { yearsLeft = it }, label = "Years Left", isNumeric = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CapActionType.entries.forEach { act ->
+                            FilterChip(
+                                selected = capAction == act,
+                                onClick = { capAction = act },
+                                label = { Text(act.label) }
+                            )
+                        }
+                    }
+                } else {
+                    SportsTextField(
+                        value = nilOfferK,
+                        onValueChange = { nilOfferK = it },
+                        label = "Optional NIL Package (\$K)",
+                        isNumeric = true
+                    )
+                }
+            }
+
+            Button(
+                onClick = {
+                    if (name.isNotBlank()) {
+                        onSave(
+                            name.trim(),
+                            pos.trim().uppercase(Locale.US),
+                            classOrAge.trim(),
+                            (ovrText.toIntOrNull() ?: 80).coerceIn(40, 99),
+                            devLabel,
+                            photoPath,
+                            passYds.toIntOrNull() ?: 0,
+                            passTd.toIntOrNull() ?: 0,
+                            ints.toIntOrNull() ?: 0,
+                            rushYds.toIntOrNull() ?: 0,
+                            rushTd.toIntOrNull() ?: 0,
+                            rec.toIntOrNull() ?: 0,
+                            recYds.toIntOrNull() ?: 0,
+                            recTd.toIntOrNull() ?: 0,
+                            tkl.toIntOrNull() ?: 0,
+                            sacks.toDoubleOrNull() ?: 0.0,
+                            defInt.toIntOrNull() ?: 0,
+                            salaryM.toDoubleOrNull() ?: 1.5,
+                            yearsLeft.toIntOrNull() ?: 2,
+                            capAction,
+                            nilOfferK.toIntOrNull() ?: 0
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 50.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
+                )
+            ) {
+                Text("Save Player", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(14.dp))
         }
     }
+}
+
+@Composable
+private fun MaddenCapQuickSheet(
+    currentCapM: Double,
+    onDismiss: () -> Unit,
+    onSave: (Double) -> Unit
+) {
+    val palette = LocalSportsPalette.current
+    var capInput by rememberSaveable {
+        mutableStateOf(if (currentCapM > 0.0) currentCapM.toString() else "")
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = palette.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Available Cap Space",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = palette.textPrimary
+            )
+            SportsTextField(
+                value = capInput,
+                onValueChange = { capInput = it },
+                label = "Cap Room (\$ Millions, e.g. 34.5)",
+                isNumeric = true
+            )
+            Button(
+                onClick = { onSave(capInput.toDoubleOrNull() ?: 0.0) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.teamAccent,
+                    contentColor = palette.onTeamAccent
+                )
+            ) {
+                Text("Save Cap Space", fontWeight = FontWeight.Bold)
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+    }
+}
+
+private fun mergeUnifiedRoster(
+    activeGame: GameTitle,
+    nilList: List<NilValuationEntity>,
+    maddenList: List<MaddenPlayerContractEntity>,
+    statsList: List<PlayerStatLineEntity>
+): List<UnifiedRosterPlayer> {
+    val statByName = statsList.associateBy { it.playerName.trim().lowercase(Locale.US) }
+    val consumedStatIds = mutableSetOf<Long>()
+    val result = mutableListOf<UnifiedRosterPlayer>()
+
+    if (activeGame == GameTitle.MADDEN_27) {
+        maddenList.forEach { c ->
+            val st = statByName[c.fullName.trim().lowercase(Locale.US)]
+            if (st != null) consumedStatIds += st.id
+            val devText = when (c.devTrait) {
+                MaddenDevTrait.X_FACTOR -> "X-Factor"
+                MaddenDevTrait.SUPERSTAR -> "Superstar"
+                MaddenDevTrait.STAR -> "Star"
+                MaddenDevTrait.NORMAL -> "Normal"
+            }
+            result += UnifiedRosterPlayer(
+                key = "madden_${c.id}",
+                name = c.fullName,
+                position = c.position.uppercase(Locale.US),
+                classOrAge = "${c.age} yrs",
+                overall = c.overallRating,
+                devLabel = devText,
+                statSummary = st?.let(::formatStatSummary).orEmpty(),
+                photoPath = st?.photoPath.orEmpty(),
+                maddenContract = c,
+                statEntity = st
+            )
+        }
+    } else {
+        nilList.forEach { n ->
+            val st = statByName[n.athleteName.trim().lowercase(Locale.US)]
+            if (st != null) consumedStatIds += st.id
+            val parsedOvr = Regex("(\\d{2})").find(n.overallOrStarLabel)?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: Regex("(\\d{2})").find(st?.honorsOrNotes.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?: 80
+            val parts = n.overallOrStarLabel.split("•").map { it.trim() }
+            val parsedClass = st?.classOrAgeLabel?.takeIf { it.isNotBlank() }
+                ?: parts.getOrNull(1)
+                ?: if (n.isReturningPlayer) "JR" else "FR"
+            val parsedDev = parts.getOrNull(2) ?: "Star"
+            result += UnifiedRosterPlayer(
+                key = "cfb_${n.id}",
+                name = n.athleteName,
+                position = n.position.uppercase(Locale.US),
+                classOrAge = parsedClass,
+                overall = parsedOvr,
+                devLabel = parsedDev,
+                statSummary = st?.let(::formatStatSummary).orEmpty(),
+                photoPath = st?.photoPath.orEmpty(),
+                cfbNil = n,
+                statEntity = st
+            )
+        }
+    }
+
+    // Include any standalone PlayerStatLineEntity rows not yet in NilValuation / MaddenContract
+    statsList.filter { it.id !in consumedStatIds }.forEach { st ->
+        val parsedOvr = Regex("(\\d{2})").find(st.honorsOrNotes)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 82
+        val parsedDev = st.honorsOrNotes.substringAfter("•", "Star").trim().ifBlank { "Star" }
+        result += UnifiedRosterPlayer(
+            key = "stat_${st.id}",
+            name = st.playerName,
+            position = st.position.uppercase(Locale.US),
+            classOrAge = st.classOrAgeLabel,
+            overall = parsedOvr,
+            devLabel = parsedDev,
+            statSummary = formatStatSummary(st),
+            photoPath = st.photoPath,
+            statEntity = st
+        )
+    }
+
+    return result.sortedByDescending { it.overall }
+}
+
+private fun formatStatSummary(s: PlayerStatLineEntity): String {
+    val chunks = mutableListOf<String>()
+    if (s.passYards > 0 || s.passTouchdowns > 0) {
+        chunks += "${s.passYards} PASS YDS • ${s.passTouchdowns} TD • ${s.interceptionsThrown} INT"
+    }
+    if (s.rushYards > 0 || s.rushTouchdowns > 0) {
+        chunks += "${s.rushYards} RUSH YDS • ${s.rushTouchdowns} TD"
+    }
+    if (s.receptions > 0 || s.receivingYards > 0) {
+        chunks += "${s.receptions} REC • ${s.receivingYards} YDS • ${s.receivingTouchdowns} TD"
+    }
+    if (s.totalTackles > 0 || s.sacksTenths > 0 || s.defensiveInterceptions > 0) {
+        val sk = String.format(Locale.US, "%.1f", s.sacksTenths / 10.0)
+        chunks += "${s.totalTackles} TKL • $sk SK • ${s.defensiveInterceptions} INT"
+    }
+    return chunks.joinToString("  |  ")
 }
 
 @Composable
 internal fun EmptyRosterPrompt(
     title: String,
-    subtitle: String
+    subtitle: String,
+    ctaLabel: String,
+    onAddClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = SidelineCard,
-        border = BorderStroke(1.dp, SidelineCardBorder),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(text = title, style = MaterialTheme.typography.titleLarge, color = Color.White)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = HudMutedText,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-}
-
-@Composable
-internal fun FullScreenThreePlayerCompareSection(
-    candidates: List<DdComparablePlayer>,
-    accentColor: Color
-) {
-    var selectedIdsCsv by rememberSaveable { mutableStateOf("") }
-    val validIds = candidates.map { it.idKey }.toSet()
-    val chosenIds = selectedIdsCsv
-        .split(",")
-        .filter { it.isNotBlank() && it in validIds }
-        .ifEmpty { candidates.take(3).map { it.idKey } }
-
-    if (candidates.size < 2) {
-        EmptyRosterPrompt(
-            title = "Compare Up to 3 Players",
-            subtitle = "Add at least 2 players to your roster to compare their ratings, cap hits, and value side-by-side."
-        )
-        return
-    }
-
-    Text(
-        text = "Tap up to 3 players to compare side-by-side:",
-        style = MaterialTheme.typography.bodyMedium,
-        color = HudMutedText
+    DynastyEmptyStateCard(
+        title = title,
+        subtitle = subtitle,
+        ctaLabel = ctaLabel,
+        onCtaClick = onAddClick
     )
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        candidates.forEach { p ->
-            val selected = p.idKey in chosenIds
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (selected) accentColor else SidelineCard)
-                    .border(1.dp, if (selected) accentColor else SidelineCardBorder, RoundedCornerShape(12.dp))
-                    .clickable {
-                        val next = if (selected) {
-                            if (chosenIds.size > 2) chosenIds - p.idKey else chosenIds
-                        } else {
-                            (chosenIds + p.idKey).takeLast(3)
-                        }
-                        selectedIdsCsv = next.joinToString(",")
-                    }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-            ) {
-                Text(
-                    text = "${p.positionTag} ${p.fullName}",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimary else Color.White
-                )
-            }
-        }
-    }
-
-    val compared = candidates.filter { it.idKey in chosenIds }.take(3)
-    if (compared.size >= 2) {
-        val best1 = compared.maxOf { it.metric1Numeric }
-        val best2 = if (compared.first().higherMetric2IsBetter) {
-            compared.maxOf { it.metric2Numeric }
-        } else {
-            compared.minOf { it.metric2Numeric }
-        }
-        val best3 = compared.maxOf { it.metric3Numeric }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            compared.forEach { p ->
-                val wins = (if (p.metric1Numeric == best1) 1 else 0) +
-                    (if (p.metric2Numeric == best2) 1 else 0) +
-                    (if (p.metric3Numeric == best3) 1 else 0)
-                val isWinner = wins >= 2
-
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = SidelineCard,
-                    border = BorderStroke(if (isWinner) 1.5.dp else 1.dp, if (isWinner) CfbEmerald else SidelineCardBorder),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        SidelineTradingCardAvatar(
-                            imagePath = p.avatarPath,
-                            monogramText = p.badgeMonogram,
-                            accentColor = if (isWinner) CfbEmerald else accentColor,
-                            size = 52.dp
-                        )
-                        Text(
-                            text = p.fullName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center
-                        )
-                        Text(
-                            text = if (isWinner) "${p.positionTag} • Best Edge" else p.positionTag,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isWinner) CfbEmerald else HudMutedText
-                        )
-
-                        CompareStatBox(p.metric1Label, p.metric1Display, p.metric1Numeric == best1)
-                        CompareStatBox(p.metric2Label, p.metric2Display, p.metric2Numeric == best2)
-                        CompareStatBox(p.metric3Label, p.metric3Display, p.metric3Numeric == best3)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CompareStatBox(
-    label: String,
-    value: String,
-    highlight: Boolean
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (highlight) CfbEmerald.copy(alpha = 0.16f) else OledTrueBlack)
-            .padding(vertical = 8.dp, horizontal = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(text = label, style = MaterialTheme.typography.labelSmall, color = HudMutedText)
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = if (highlight) CfbEmerald else Color.White
-        )
-    }
 }
